@@ -6,6 +6,14 @@
 // Netlify's environment variables, which depends on her finishing Stripe's
 // account verification. Until then, this returns an empty list with a note
 // rather than an error, so the admin panel doesn't break while waiting on that.
+//
+// Charges tagged metadata.source === 'admin_action' are skipped here — those
+// are charges/refunds triggered from the Schedule tab (Complete Payment,
+// Edit Completed, Cancel/No-show), which are already written into the
+// payments table with full appointment context. Showing them here too would
+// double-count them. Only the original deposit charges (metadata.source ===
+// 'deposit', or no metadata at all for anything older than this tagging)
+// are meant to be picked up through this live pull.
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -66,6 +74,7 @@ exports.handler = async (event) => {
 
     const records = (data.data || [])
       .filter(charge => charge.paid && !charge.refunded)
+      .filter(charge => !(charge.metadata && charge.metadata.source === 'admin_action'))
       .map(charge => {
         const name = (charge.billing_details && charge.billing_details.name) || '';
         const [firstName, ...rest] = name.split(' ');
