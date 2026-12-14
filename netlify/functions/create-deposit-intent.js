@@ -30,7 +30,7 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid JSON body' }) };
   }
 
-  const { amount, email, name } = payload;
+  const { amount, email, name, serviceName } = payload;
   if (!amount || !email) {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required fields: amount, email' }) };
   }
@@ -61,12 +61,16 @@ exports.handler = async (event) => {
     }
 
     // Create the PaymentIntent for the deposit, saving the card for later.
+    // The description shows up as the charge's label in Stripe and in our
+    // own admin panel's payment log (via stripe-transactions.js), so give
+    // it the actual service name rather than leaving it generic.
     const piParams = new URLSearchParams({
       amount: String(Math.round(amount * 100)),
       currency: 'usd',
       customer: customerId,
       'automatic_payment_methods[enabled]': 'true',
-      setup_future_usage: 'off_session'
+      setup_future_usage: 'off_session',
+      description: serviceName ? `Deposit — ${serviceName}` : 'Deposit'
     });
     const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
