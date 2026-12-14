@@ -1,130 +1,109 @@
-// Computes real available time slots for a given service on a given date,
-// using her fixed weekly hours (in America/Chicago time) and checking
-// against real existing appointments in Supabase.
-//
-// IMPORTANT: the server this runs on operates in UTC, not Central Time.
-// Every time comparison here is done as a real UTC instant under the hood,
-// but her stated hours (e.g. "opens at 8am") are always interpreted as
-// 8am *Chicago time*, converted correctly for whatever time of year it is
-// (since the UTC offset shifts with Daylight Saving Time).
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Content-Type': 'application/json'
-};
-
-const TIMEZONE = 'America/Chicago';
-
-// Her fixed weekly hours. Keys are day-of-week numbers (0=Sun...6=Sat),
-// values are her LOCAL (Chicago) open/close times.
+// Studio hours, America/Chicago wall-clock time. 0=Sun...6=Sat.
 const WEEKLY_HOURS = {
-  0: { open: "08:00", close: "12:00" }, // Sunday
-  4: { open: "12:00", close: "16:30" }, // Thursday
-  5: { open: "08:00", close: "16:30" }, // Friday
-  6: { open: "08:00", close: "16:30" }  // Saturday
-  // Mon(1), Tue(2), Wed(3) intentionally absent = closed
+  0: { start: '08:00', end: '12:00' }, // Sunday
+  4: { start: '12:00', end: '16:30' }, // Thursday
+  5: { start: '08:00', end: '16:30' }, // Friday
+  6: { start: '08:00', end: '16:30' }, // Saturday
 };
 
 const SLOT_INTERVAL_MINUTES = 30;
 
-// Returns how many minutes Chicago is behind UTC on a given date
-// (handles DST automatically since the offset is computed for that date).
+// Works out America/Chicago's UTC offset (in minutes) at a given instant,
+// so this stays correct across the CDT/CST daylight-saving switch.
 function getChicagoOffsetMinutes(utcDate) {
   const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone: TIMEZONE,
+    timeZone: 'America/Chicago',
     timeZoneName: 'shortOffset'
   });
   const parts = dtf.formatToParts(utcDate);
-  const offsetPart = parts.find(p => p.type === 'timeZoneName');
-  const match = offsetPart.value.match(/GMT([+-]\d+)/);
-  const offsetHours = match ? parseInt(match[1], 10) : 0;
-  return -offsetHours * 60;
+  const tzPart = parts.find(p => p.type === 'timeZoneName').value; // e.g. "GMT-6"
+  const match = tzPart.match(/GMT([+-]\d+)/);
+  const hours = match ? parseInt(match[1], 10) : -6;
+  return hours * 60;
 }
 
-// Converts a date ("YYYY-MM-DD") + local Chicago time ("HH:MM") into a
-// real UTC Date object, correctly handling whatever DST offset applies.
+// Converts a wall-clock date+time in America/Chicago into a real UTC Date.
 function chicagoWallTimeToUtc(dateStr, timeStr) {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const [hour, minute] = (timeStr || "00:00").split(':').map(Number);
-  const guessUtc = new Date(Date.UTC(year, month - 1, day, hour, minute));
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const guessUtc = new Date(Date.UTC(y, m - 1, d, hh + 6, mm));
   const offsetMinutes = getChicagoOffsetMinutes(guessUtc);
-  return new Date(guessUtc.getTime() + offsetMinutes * 60000);
+  const utc = new Date(Date.UTC(y, m - 1, d, 0, 0));
+  utc.setUTCMinutes(hh * 60 + mm - offsetMinutes);
+  return utc;
 }
 
 exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers: CORS_HEADERS, body: '' };
-  }
-
-  const SUPABASE_URL = process.env.SUPABASE_URL;
-  const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
-  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
-    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Server is missing Supabase environment variables' }) };
-  }
-
-  const { date, durationMinutes } = event.queryStringParameters || {};
-  if (!date || !durationMinutes) {
-    return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required params: date (YYYY-MM-DD), durationMinutes' }) };
-  }
-
-  const duration = parseInt(durationMinutes, 10);
-
-  // Day-of-week from the pure calendar date only — never combined with a
-  // time-of-day, so this can't be shifted by server timezone.
-  const [y, m, d] = date.split('-').map(Number);
-  const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
-  const hours = WEEKLY_HOURS[dayOfWeek];
-
-  if (!hours) {
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ slots: [] }) };
-  }
-
-  const openUtc = chicagoWallTimeToUtc(date, hours.open);
-  const closeUtc = chicagoWallTimeToUtc(date, hours.close);
-
-  const candidateStarts = [];
-  for (
-    let t = new Date(openUtc);
-    t.getTime() + duration * 60000 <= closeUtc.getTime();
-    t = new Date(t.getTime() + SLOT_INTERVAL_MINUTES * 60000)
-  ) {
-    candidateStarts.push(new Date(t));
-  }
-
   try {
-    const dayStartUtc = chicagoWallTimeToUtc(date, "00:00");
-    const dayEndUtc = chicagoWallTimeToUtc(date, "23:59");
-
-    const headers = {
-      'apikey': SUPABASE_SECRET_KEY,
-      'Authorization': `Bearer ${SUPABASE_SECRET_KEY}`
-    };
-
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/appointments?status=eq.confirmed&start_time=gte.${encodeURIComponent(dayStartUtc.toISOString())}&start_time=lte.${encodeURIComponent(dayEndUtc.toISOString())}&select=start_time,end_time`,
-      { headers }
-    );
-    if (!res.ok) {
-      const errData = await res.json();
-      return { statusCode: res.status, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Failed to read existing appointments', details: errData }) };
+    const { date, durationMinutes } = event.queryStringParameters || {};
+    if (!date || !durationMinutes) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Missing date or durationMinutes' }) };
     }
-    const existingAppointments = await res.json();
+    const duration = parseInt(durationMinutes, 10);
 
-    const busyRanges = existingAppointments.map(appt => ({
-      start: new Date(appt.start_time).getTime(),
-      end: new Date(appt.end_time).getTime()
-    }));
-
-    const openSlots = candidateStarts.filter(slotStart => {
-      const slotStartMs = slotStart.getTime();
-      const slotEndMs = slotStartMs + duration * 60000;
-      return !busyRanges.some(({ start, end }) => slotStartMs < end && slotEndMs > start);
+    // Self-clean stale pending holds before computing availability, so an
+    // abandoned 10-minute hold doesn't block anyone from seeing that slot.
+    const nowIso = new Date().toISOString();
+    await fetch(`${SUPABASE_URL}/rest/v1/appointments?status=eq.pending&expires_at=lt.${nowIso}`, {
+      method: 'PATCH',
+      headers: {
+        apikey: SUPABASE_SECRET_KEY,
+        Authorization: `Bearer ${SUPABASE_SECRET_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'expired' })
     });
 
-    const slots = openSlots.map(s => s.toISOString());
+    const [y, m, d] = date.split('-').map(Number);
+    const dow = new Date(Date.UTC(y, m - 1, d, 12, 0)).getUTCDay(); // noon UTC avoids edge-of-day shift
+    const hours = WEEKLY_HOURS[dow];
+    if (!hours) {
+      return { statusCode: 200, body: JSON.stringify({ slots: [] }) };
+    }
 
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ slots }) };
+    const [startH, startM] = hours.start.split(':').map(Number);
+    const [endH, endM] = hours.end.split(':').map(Number);
+    const startMinutes = startH * 60 + startM;
+    const endMinutes = endH * 60 + endM;
+
+    const candidates = [];
+    for (let t = startMinutes; t + duration <= endMinutes; t += SLOT_INTERVAL_MINUTES) {
+      const hh = String(Math.floor(t / 60)).padStart(2, '0');
+      const mm = String(t % 60).padStart(2, '0');
+      candidates.push(chicagoWallTimeToUtc(date, `${hh}:${mm}`));
+    }
+
+    const dayStartUtc = chicagoWallTimeToUtc(date, '00:00');
+    const dayEndUtc = chicagoWallTimeToUtc(date, '23:59');
+
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/appointments?select=start_time,end_time,status&status=in.(confirmed,pending)&start_time=gte.${dayStartUtc.toISOString()}&start_time=lte.${dayEndUtc.toISOString()}`,
+      {
+        headers: {
+          apikey: SUPABASE_SECRET_KEY,
+          Authorization: `Bearer ${SUPABASE_SECRET_KEY}`
+        }
+      }
+    );
+    const existing = await res.json();
+
+    const freeSlots = candidates.filter(slotStart => {
+      const slotEnd = new Date(slotStart.getTime() + duration * 60000);
+      return !existing.some(appt => {
+        const apptStart = new Date(appt.start_time);
+        const apptEnd = new Date(appt.end_time);
+        return slotStart < apptEnd && slotEnd > apptStart;
+      });
+    });
+
+    return {
+      statusCode: 200,
+      body: JSON.stringify({ slots: freeSlots.map(s => s.toISOString()) })
+    };
   } catch (err) {
-    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
+    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
 };
