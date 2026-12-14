@@ -46,10 +46,10 @@ exports.handler = async (event) => {
         service_name: serviceName,
         total_price: totalPrice,
         deposit_amount: depositAmount,
-        first_name: firstName,
-        last_name: lastName,
-        email,
-        phone,
+        client_first_name: firstName,
+        client_last_name: lastName,
+        client_email: email,
+        client_phone: phone,
         status: 'pending',
         expires_at: expiresAt.toISOString()
       })
