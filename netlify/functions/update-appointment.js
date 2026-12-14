@@ -1,0 +1,199 @@
+// Handles the Schedule tab's "Edit" and "Edit Completed" actions.
+//
+// Body: {
+//   appointmentId,
+//   firstName, lastName, email,
+//   startTime,        // ISO string — the new date/time
+//   serviceSlug, serviceName,
+//   newPrice,
+//   notes,
+//   services          // array of service-name strings, for the payments log
+//                     // (only used if this edit ends up moving money)
+// }
+//
+// Rule locked in with the business owner:
+//  - If the appointment is NOT yet completed (pending/confirmed), this
+//    NEVER moves money — it only ever updates the stored total. The
+//    remainder is settled later, once, at Complete Payment.
+//  - If the appointment IS already completed (logged/cancelled/no_show),
+//    there's no future Complete Payment step left to catch a correction,
+//    so a price change here has to move money immediately: charge the
+//    saved card for more owed, or refund it if the new total is less than
+//    what's already been collected. Same admin_action metadata tagging as
+//    complete-payment.js, for the same reason (avoid double-counting in
+//    the live Stripe pull).
+
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type, x-admin-password',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Content-Type': 'application/json'
+};
+
+exports.handler = async (event) => {
+  if (event.httpMethod === 'OPTIONS') {
+    return { statusCode: 200, headers: CORS_HEADERS, body: '' };
+  }
+  if (event.httpMethod !== 'POST') {
+    return { statusCode: 405, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
+  }
+
+  const suppliedPassword = event.headers['x-admin-password'];
+  const realPassword = process.env.ADMIN_PASSWORD;
+  if (!realPassword) {
+    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Server is missing ADMIN_PASSWORD environment variable' }) };
+  }
+  if (!suppliedPassword || suppliedPassword !== realPassword) {
+    return { statusCode: 401, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Unauthorized' }) };
+  }
+
+  const SUPABASE_URL = process.env.SUPABASE_URL;
+  const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
+  const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
+  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
+    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Server is missing Supabase environment variables' }) };
+  }
+
+  const sbHeaders = {
+    apikey: SUPABASE_SECRET_KEY,
+    Authorization: `Bearer ${SUPABASE_SECRET_KEY}`,
+    'Content-Type': 'application/json',
+    Prefer: 'return=representation'
+  };
+  const stripeAuth = STRIPE_SECRET_KEY ? 'Basic ' + Buffer.from(STRIPE_SECRET_KEY + ':').toString('base64') : null;
+
+  try {
+    const body = JSON.parse(event.body || '{}');
+    const { appointmentId, firstName, lastName, email, startTime, serviceSlug, serviceName, newPrice, notes, services } = body;
+    if (!appointmentId) {
+      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing appointmentId' }) };
+    }
+
+    const apptRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&select=*`, { headers: sbHeaders });
+    const apptRows = await apptRes.json();
+    if (!apptRes.ok || !Array.isArray(apptRows) || apptRows.length === 0) {
+      return { statusCode: 404, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Appointment not found' }) };
+    }
+    const appt = apptRows[0];
+    const isCompleted = ['logged', 'cancelled', 'no_show'].includes(appt.status);
+
+    const updateFields = {};
+    if (firstName !== undefined) updateFields.client_first_name = firstName;
+    if (lastName !== undefined) updateFields.client_last_name = lastName;
+    if (email !== undefined) updateFields.client_email = email;
+    if (startTime !== undefined) updateFields.start_time = startTime;
+    if (serviceSlug !== undefined) updateFields.service_slug = serviceSlug;
+    if (serviceName !== undefined) updateFields.service_name = serviceName;
+    if (notes !== undefined) updateFields.notes = notes;
+
+    let chargeResult = null; // { amount, direction, last4 } — only set if money actually moved
+
+    if (newPrice !== undefined && Number(newPrice) !== Number(appt.total_price)) {
+      if (!isCompleted) {
+        // Not yet completed — total changes, nothing is charged or
+        // refunded. The new remainder just gets settled once, later, at
+        // Complete Payment.
+        updateFields.total_price = newPrice;
+      } else {
+        // Already completed — figure out what's actually been collected
+        // (deposit + anything logged against this appointment since), then
+        // charge or refund the difference against the saved card right now.
+        const payRes = await fetch(`${SUPABASE_URL}/rest/v1/payments?appointment_id=eq.${appointmentId}&select=amount`, { headers: sbHeaders });
+        const payRows = await payRes.json();
+        const loggedSum = (payRes.ok && Array.isArray(payRows)) ? payRows.reduce((s, r) => s + Number(r.amount || 0), 0) : 0;
+        const collected = Number(appt.deposit_amount || 0) + loggedSum;
+        const remainderAfter = Math.round((Number(newPrice) - collected) * 100) / 100;
+
+        if (remainderAfter !== 0) {
+          if (!STRIPE_SECRET_KEY) throw new Error('Server is missing STRIPE_SECRET_KEY');
+          if (!appt.stripe_customer_id) throw new Error('This client has no card on file — settle this correction manually.');
+
+          const serviceLabel = Array.isArray(services) && services.length ? services.join(', ') : (serviceName || appt.service_name);
+
+          if (remainderAfter > 0) {
+            const pmRes = await fetch(`https://api.stripe.com/v1/payment_methods?customer=${appt.stripe_customer_id}&type=card&limit=1`, {
+              headers: { Authorization: stripeAuth }
+            });
+            const pmData = await pmRes.json();
+            const pm = pmRes.ok && pmData.data && pmData.data[0];
+            if (!pm) throw new Error('No saved card found for this client.');
+
+            const piParams = new URLSearchParams({
+              amount: String(Math.round(remainderAfter * 100)),
+              currency: 'usd',
+              customer: appt.stripe_customer_id,
+              payment_method: pm.id,
+              off_session: 'true',
+              confirm: 'true',
+              description: `Edit correction — ${serviceLabel}`,
+              'metadata[source]': 'admin_action',
+              'metadata[appointment_id]': appointmentId
+            });
+            const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
+              method: 'POST',
+              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: piParams.toString()
+            });
+            const piData = await piRes.json();
+            if (!piRes.ok) throw new Error((piData.error && piData.error.message) || 'Card charge failed');
+            chargeResult = { amount: remainderAfter, direction: 'charge', last4: pm.card.last4 };
+          } else {
+            const refundAmt = Math.abs(remainderAfter);
+            if (!appt.stripe_payment_intent_id) throw new Error("This appointment has no stored deposit charge to refund — settle this correction manually in Stripe.");
+            const refundParams = new URLSearchParams({
+              payment_intent: appt.stripe_payment_intent_id,
+              amount: String(Math.round(refundAmt * 100)),
+              'metadata[source]': 'admin_action',
+              'metadata[appointment_id]': appointmentId
+            });
+            const refundRes = await fetch('https://api.stripe.com/v1/refunds', {
+              method: 'POST',
+              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: refundParams.toString()
+            });
+            const refundData = await refundRes.json();
+            if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
+            chargeResult = { amount: refundAmt, direction: 'refund' };
+          }
+
+          const payLogRes = await fetch(`${SUPABASE_URL}/rest/v1/payments`, {
+            method: 'POST',
+            headers: sbHeaders,
+            body: JSON.stringify({
+              date: appt.start_time.slice(0, 10),
+              first_name: appt.client_first_name,
+              last_name: appt.client_last_name,
+              services: Array.isArray(services) && services.length ? services : [appt.service_name],
+              amount: chargeResult.direction === 'charge' ? chargeResult.amount : -chargeResult.amount,
+              method: 'card',
+              appointment_id: appointmentId
+            })
+          });
+          if (!payLogRes.ok) throw new Error('The card was charged/refunded, but logging it failed — record it manually.');
+        }
+        updateFields.total_price = newPrice;
+      }
+    }
+
+    if (Object.keys(updateFields).length > 0) {
+      const updateRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
+        method: 'PATCH',
+        headers: sbHeaders,
+        body: JSON.stringify(updateFields)
+      });
+      if (!updateRes.ok) {
+        const updateErr = await updateRes.json().catch(() => ({}));
+        // A time-change can collide with another booking — surface the
+        // exclusion-constraint violation cleanly, same as create-appointment.js.
+        if (updateErr.code === '23P01') {
+          return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'That new time overlaps another appointment. Please pick a different time.' }) };
+        }
+        throw new Error(updateErr.message || 'Failed to update appointment');
+      }
+    }
+
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, chargeResult }) };
+  } catch (err) {
+    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
+  }
+};
