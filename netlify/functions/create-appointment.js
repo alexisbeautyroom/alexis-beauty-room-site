@@ -1,69 +1,44 @@
-// Creates a real appointment directly in Supabase. Replaces Cal.com's
-// booking creation entirely.
-//
-// The double-booking protection here isn't application logic checking
-// "is this slot free?" before writing (which always has a small timing
-// gap two requests could slip through at the same instant) — it's a real
-// database constraint on the appointments table itself. If two requests
-// for an overlapping time arrive at the same moment, Postgres guarantees
-// exactly one of them succeeds and the other gets rejected outright.
-
-const CORS_HEADERS = {
-  'Access-Control-Allow-Origin': '*',
-  'Content-Type': 'application/json'
-};
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
+const HOLD_MINUTES = 10;
 
 exports.handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 200, headers: CORS_HEADERS, body: '' };
-  }
-  if (event.httpMethod !== 'POST') {
-    return { statusCode: 405, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
-  }
-
-  const SUPABASE_URL = process.env.SUPABASE_URL;
-  const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
-  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
-    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Server is missing Supabase environment variables' }) };
-  }
-
-  let payload;
   try {
-    payload = JSON.parse(event.body);
-  } catch {
-    return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid JSON body' }) };
-  }
+    const body = JSON.parse(event.body);
+    const {
+      startTime, durationMinutes, serviceSlug, serviceName,
+      totalPrice, depositAmount, firstName, lastName, email, phone
+    } = body;
 
-  const {
-    startTime, durationMinutes,
-    serviceSlug, serviceName, totalPrice, depositAmount,
-    firstName, lastName, email, phone
-  } = payload;
+    if (!startTime || !durationMinutes || !serviceName || !email) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Missing required fields' }) };
+    }
 
-  if (!startTime || !durationMinutes || !serviceSlug || !serviceName ||
-      totalPrice == null || depositAmount == null ||
-      !firstName || !lastName || !email) {
-    return {
-      statusCode: 400,
-      headers: CORS_HEADERS,
-      body: JSON.stringify({ error: 'Missing required fields: startTime, durationMinutes, serviceSlug, serviceName, totalPrice, depositAmount, firstName, lastName, email' })
-    };
-  }
+    // Self-clean stale pending holds first, so an abandoned hold on this
+    // exact slot doesn't wrongly block this new booking.
+    const nowIso = new Date().toISOString();
+    await fetch(`${SUPABASE_URL}/rest/v1/appointments?status=eq.pending&expires_at=lt.${nowIso}`, {
+      method: 'PATCH',
+      headers: {
+        apikey: SUPABASE_SECRET_KEY,
+        Authorization: `Bearer ${SUPABASE_SECRET_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ status: 'expired' })
+    });
 
-  const start = new Date(startTime);
-  const end = new Date(start.getTime() + durationMinutes * 60000);
+    const start = new Date(startTime);
+    const end = new Date(start.getTime() + durationMinutes * 60000);
+    const expiresAt = new Date(Date.now() + HOLD_MINUTES * 60000);
 
-  const headers = {
-    'apikey': SUPABASE_SECRET_KEY,
-    'Authorization': `Bearer ${SUPABASE_SECRET_KEY}`,
-    'Content-Type': 'application/json',
-    'Prefer': 'return=representation'
-  };
-
-  try {
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/appointments`, {
+    const insertRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments`, {
       method: 'POST',
-      headers,
+      headers: {
+        apikey: SUPABASE_SECRET_KEY,
+        Authorization: `Bearer ${SUPABASE_SECRET_KEY}`,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation'
+      },
       body: JSON.stringify({
         start_time: start.toISOString(),
         end_time: end.toISOString(),
@@ -71,32 +46,36 @@ exports.handler = async (event) => {
         service_name: serviceName,
         total_price: totalPrice,
         deposit_amount: depositAmount,
-        client_first_name: firstName,
-        client_last_name: lastName,
-        client_email: email,
-        client_phone: phone || null,
-        status: 'confirmed'
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        phone,
+        status: 'pending',
+        expires_at: expiresAt.toISOString()
       })
     });
 
-    const data = await res.json();
-
-    if (!res.ok) {
-      // Postgres error code 23P01 = exclusion constraint violation.
-      // This is the database itself telling us: that slot just got taken.
-      const isConflict = (data.code === '23P01') || (typeof data.message === 'string' && data.message.includes('appointments'));
-      if (isConflict) {
+    if (!insertRes.ok) {
+      const errBody = await insertRes.json().catch(() => ({}));
+      // Postgres exclusion-constraint violation = a genuine, structural
+      // double-booking caught by the database itself.
+      if (errBody.code === '23P01') {
         return {
           statusCode: 409,
-          headers: CORS_HEADERS,
           body: JSON.stringify({ error: 'That time was just booked by someone else. Please pick a different time.' })
         };
       }
-      return { statusCode: res.status, headers: CORS_HEADERS, body: JSON.stringify({ error: data.message || 'Failed to create appointment', details: data }) };
+      return { statusCode: 500, body: JSON.stringify({ error: errBody.message || 'Could not create appointment.' }) };
     }
 
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ success: true, appointment: data[0] }) };
+    const created = await insertRes.json();
+    const row = Array.isArray(created) ? created[0] : created;
+
+    return {
+      statusCode: 200,
+      body: JSON.stringify({ appointmentId: row.id, expiresAt: expiresAt.toISOString() })
+    };
   } catch (err) {
-    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
+    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
   }
 };
