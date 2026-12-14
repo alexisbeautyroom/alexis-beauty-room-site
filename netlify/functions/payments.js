@@ -9,7 +9,7 @@
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'Content-Type, x-admin-password',
-  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
   'Content-Type': 'application/json'
 };
 
@@ -56,7 +56,8 @@ exports.handler = async (event) => {
         services: r.services || [],
         amount: r.amount,
         method: r.method,
-        calBookingUid: r.cal_booking_uid
+        calBookingUid: r.cal_booking_uid,
+        appointmentId: r.appointment_id
       }));
 
       return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ records: mapped }) };
@@ -78,12 +79,43 @@ exports.handler = async (event) => {
           services: body.services || [],
           amount: body.amount,
           method: body.method,
-          cal_booking_uid: body.calBookingUid || null
+          cal_booking_uid: body.calBookingUid || null,
+          appointment_id: body.appointmentId || null
         })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Failed to save payment');
 
+      return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ record: data[0] }) };
+    }
+
+    if (event.httpMethod === 'PATCH') {
+      // Lets the Earnings tab edit a manually-logged record in place
+      // (name, date, services, amount, method) — this table only ever
+      // holds manual entries (real Stripe charges are pulled live from
+      // Stripe in stripe-transactions.js instead), so there's no "this
+      // record is read-only" case to guard against here.
+      const body = JSON.parse(event.body || '{}');
+      if (!body.id) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing id' }) };
+      }
+      const updates = {};
+      if (body.date !== undefined) updates.date = body.date;
+      if (body.firstName !== undefined) updates.first_name = body.firstName;
+      if (body.lastName !== undefined) updates.last_name = body.lastName;
+      if (body.services !== undefined) updates.services = body.services;
+      if (body.amount !== undefined) updates.amount = body.amount;
+      if (body.method !== undefined) updates.method = body.method;
+
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/payments?id=eq.${body.id}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify(updates)
+      });
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data) || data.length === 0) {
+        throw new Error((data && data.message) || 'Failed to update payment');
+      }
       return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ record: data[0] }) };
     }
 
