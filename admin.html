@@ -188,6 +188,72 @@
     .custom-svc-row{ display:flex; flex-direction:column; align-items:flex-start; }
     .table-toolbar{ flex-direction:column; align-items:flex-start; gap:10px; }
   }
+
+  /* ===== Schedule tab v2: modals, tags, notes ===== */
+  .appt-row{ display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; padding:14px 0; border-bottom:1px solid var(--line); }
+  .appt-row:last-child{ border-bottom:none; }
+  .appt-left .name{ font-family:'Fraunces',serif; font-size:15px; }
+  .appt-left .meta{ font-size:12.5px; color:var(--ink-soft); margin-top:3px; }
+  .appt-right{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+
+  .tag{ display:inline-block; padding:5px 12px; font-size:11px; letter-spacing:0.04em; text-transform:uppercase; border-radius:2px; }
+  .tag-pending{ background:var(--ivory); color:var(--gold-deep); }
+  .tag-logged{ background:var(--green-bg); color:var(--green); }
+  .tag-noshow{ background:var(--red-bg); color:var(--red); }
+  .tag-cancelled{ background:#EDEDED; color:#888; }
+
+  .note-icon{
+    display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px;
+    border-radius:50%; background:var(--ivory); color:var(--gold-deep); font-size:11px;
+    cursor:pointer; margin-left:6px; vertical-align:middle; border:1px solid var(--line);
+  }
+  .note-icon:hover{ background:var(--gold); color:var(--white); border-color:var(--gold); }
+
+  .modal-backdrop{
+    position:fixed; inset:0; background:rgba(43,36,28,0.55); z-index:100;
+    display:flex; align-items:center; justify-content:center; padding:20px;
+  }
+  .modal-backdrop[hidden]{ display:none; }
+  .modal{
+    background:var(--white); border:1px solid var(--line); padding:30px; width:100%; max-width:480px;
+    max-height:88vh; overflow-y:auto;
+  }
+  .modal h2{ font-size:20px; margin-bottom:4px; font-family:'Fraunces',serif; font-weight:500; }
+  .modal .sub{ font-size:13px; color:var(--ink-soft); margin-bottom:20px; }
+  .field{ margin-bottom:16px; }
+  .field label{ font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-soft); display:block; margin-bottom:6px; }
+  .field input, .field select, .field textarea{
+    width:100%; padding:10px 12px; border:1px solid var(--line); background:var(--cream);
+    font-family:'Work Sans',sans-serif; font-size:13.5px; color:var(--ink);
+  }
+  /* Higher specificity than ".field label" so it actually wins — without
+     this, the generic uppercase/block field-label style leaks into every
+     checkbox/radio option nested inside a .field, breaking alignment. */
+  .field .svc-checkbox-group label{
+    display:flex; align-items:center; justify-content:flex-start; gap:8px;
+    font-size:13.5px; letter-spacing:normal; text-transform:none; color:var(--ink);
+    margin-bottom:0; cursor:pointer; white-space:nowrap; width:auto;
+  }
+  .field .custom-svc-row{ text-transform:none; letter-spacing:normal; font-size:13.5px; color:var(--ink); }
+
+  .method-note{ font-size:12px; color:var(--ink-soft); margin-top:6px; min-height:16px; }
+  .method-note.warn{ color:var(--gold-deep); }
+  .method-note.charge{ color:var(--red); font-weight:500; }
+
+  .modal-actions{ display:flex; justify-content:space-between; gap:10px; margin-top:24px; }
+  .saved-card-box{
+    display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--ivory);
+    border:1px solid var(--line); font-size:13px; margin-bottom:16px;
+  }
+  .saved-card-box .chip{ background:var(--ink); color:var(--white); font-size:11px; padding:3px 8px; letter-spacing:0.04em; }
+
+  .toast{
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--white);
+    padding:14px 24px; font-size:13.5px; z-index:200; max-width:90%; text-align:center;
+  }
+  .toast.err{ background:var(--red); }
+  .toast[hidden]{ display:none; }
+
 </style>
 </head>
 <body>
@@ -207,7 +273,7 @@
       <h1>Earnings</h1>
       <div style="display:flex; align-items:center; gap:12px;">
         <span id="load-status"></span>
-        <button class="btn" onclick="openSchedule()">Schedule</button>
+        <button class="btn" onclick="openSchedule()">Back to Schedule</button>
         <button class="btn" onclick="loadAllData()">&#8635; Refresh</button>
       </div>
     </div>
@@ -433,7 +499,7 @@
   <div id="schedule-view" style="display:none;">
     <div class="dash-header">
       <h1>Schedule</h1>
-      <button class="btn" onclick="closeSchedule()">&#8592; Back to Dashboard</button>
+      <button class="btn" onclick="closeSchedule()">Earnings</button>
     </div>
 
     <div class="panel">
@@ -456,6 +522,11 @@
     </div>
   </div>
 </div>
+
+<div class="modal-backdrop" id="modal-backdrop" hidden>
+  <div class="modal" id="modal-content"></div>
+</div>
+<div class="toast" id="toast" hidden></div>
 
 <script>
   const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
@@ -490,8 +561,7 @@
       }
       ADMIN_PW = pw;
       document.getElementById('login-gate').style.display = "none";
-      document.getElementById('dashboard').style.display = "block";
-      await loadAllData();
+      openSchedule();
     } catch (err){
       document.getElementById('login-error').textContent = "Couldn't reach the server — check your connection.";
     }
@@ -559,6 +629,16 @@
     "soak-off": 20, "foreign-soak-off": 35
   };
 
+  // Built from the two maps above so the Complete Payment / Edit service
+  // checklists always match the real catalog (name, price, and the slug
+  // needed when saving back to the appointment's service_slug column).
+  const SERVICES = Object.keys(SLUG_TO_SERVICE).map(slug => ({
+    slug, name: SLUG_TO_SERVICE[slug], price: SLUG_TO_PRICE[slug]
+  }));
+  function slugify(title){
+    return title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'custom-service';
+  }
+
   let scheduleBookings = [];
 
   function openSchedule(){
@@ -571,43 +651,52 @@
     document.getElementById('sched-to').value = toDateStr(weekAhead);
     loadSchedule();
   }
-  function closeSchedule(){
+  async function closeSchedule(){
     document.getElementById('schedule-view').style.display = 'none';
     document.getElementById('dashboard').style.display = 'block';
+    await loadAllData();
   }
 
-  function findMatchingPayment(booking){
-    // Exact match: this record was logged from this exact booking
-    let match = records.find(r => r.calBookingUid === booking.uid);
-    if (match) return match;
-    // Fallback heuristic for older/unlinked records: same date + name overlap
-    const bookingDate = booking.start.slice(0, 10);
-    const nameLower = (booking.attendeeName || '').toLowerCase();
-    return records.find(r => {
-      const recordName = `${r.firstName || ''} ${r.lastName || ''}`.toLowerCase().trim();
-      return r.date === bookingDate && recordName && nameLower.includes(recordName.split(' ')[0] || '~~none~~');
-    });
+  // ===== Schedule tab v2 =====
+  function escapeAttr(s){ return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+  function findBooking(uid){ return scheduleBookings.find(b => b.uid === uid); }
+  function closeModal(){ document.getElementById('modal-backdrop').hidden = true; }
+
+  function showToast(msg, isErr){
+    if (noteToastOpenId !== null){
+      window.removeEventListener('scroll', noteScrollHandler);
+      noteToastOpenId = null;
+    }
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = 'toast' + (isErr ? ' err' : '');
+    t.hidden = false;
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => t.hidden = true, 3200);
   }
 
-  async function loadSchedule(){
-    const status = document.getElementById('sched-status');
-    const from = document.getElementById('sched-from').value;
-    const to = document.getElementById('sched-to').value;
-    if (!from || !to){
-      status.textContent = "Pick a date range.";
-      return;
-    }
-    status.textContent = "Loading…";
-    try {
-      const res = await fetch(`/.netlify/functions/get-appointments?from=${from}&to=${to}`, { headers: apiHeaders() });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load schedule');
-      scheduleBookings = (data.bookings || []).sort((a,b) => a.start.localeCompare(b.start));
-      status.textContent = `${scheduleBookings.length} appointment${scheduleBookings.length!==1?'s':''} in this range.`;
-      renderScheduleList();
-    } catch (err){
-      status.textContent = "Couldn't load schedule: " + err.message;
-    }
+  // Clicking a note icon toggles a persistent popover (no auto-hide timer)
+  // that stays up until the admin clicks the icon again or scrolls at all,
+  // either of which dismisses it instantly.
+  let noteToastOpenId = null;
+  function noteScrollHandler(){ hideNoteToast(); }
+  function showNote(uid){
+    const b = findBooking(uid);
+    if (!b || !b.notes) return;
+    const t = document.getElementById('toast');
+    if (noteToastOpenId === uid && !t.hidden){ hideNoteToast(); return; }
+    clearTimeout(window._toastTimer);
+    window.removeEventListener('scroll', noteScrollHandler);
+    t.textContent = b.notes;
+    t.className = 'toast';
+    t.hidden = false;
+    noteToastOpenId = uid;
+    window.addEventListener('scroll', noteScrollHandler, { passive: true });
+  }
+  function hideNoteToast(){
+    document.getElementById('toast').hidden = true;
+    noteToastOpenId = null;
+    window.removeEventListener('scroll', noteScrollHandler);
   }
 
   function renderScheduleList(){
@@ -616,136 +705,424 @@
       container.innerHTML = `<p style="color:var(--ink-soft); font-style:italic;">No appointments in this range.</p>`;
       return;
     }
-    const now = new Date();
     container.innerHTML = scheduleBookings.map(b => {
       const start = new Date(b.start);
-      const isCancelled = b.status === 'cancelled';
-      const isPast = start < now;
       const serviceName = SLUG_TO_SERVICE[b.eventType] || b.eventType || b.title;
       const dateLabel = start.toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric'}) + ' · ' + start.toLocaleTimeString('en-US',{hour:'numeric', minute:'2-digit'});
+      const noteIcon = b.notes ? ` <span class="note-icon" title="${escapeAttr(b.notes)}" onclick="showNote('${b.uid}')">&#128221;</span>` : '';
 
-      let statusHtml;
-      if (isCancelled){
-        statusHtml = `<span class="method-tag" style="background:var(--red-bg); color:var(--red);">Cancelled</span>`;
+      let tag = '', actions = '';
+      if (b.status === 'cancelled' || b.status === 'no_show'){
+        const label = b.status === 'cancelled' ? 'Cancelled' : 'No-show';
+        const tagClass = b.status === 'cancelled' ? 'tag-cancelled' : 'tag-noshow';
+        const outcome = b.collected > 0 ? ` — $${b.collected.toFixed(2)} fee kept` : ' — deposit refunded';
+        tag = `<span class="tag ${tagClass}">${label}${outcome}</span>`;
+        actions = `<button class="btn btn-ghost" style="padding:6px 12px; font-size:11px;" onclick="openEdit('${b.uid}')">Edit Completed</button>`;
       } else if (b.status === 'pending'){
-        // Someone's mid-checkout right now — not cancelled, not confirmed
-        // yet. Nothing to do here but wait a few minutes; it'll either
-        // become confirmed or expire on its own.
-        statusHtml = `<span class="method-tag" style="background:var(--ivory); color:var(--gold-deep);">Pending payment</span>`;
-      } else if (!isPast){
-        statusHtml = `<span class="method-tag method-card" style="opacity:0.7;">Upcoming</span>`;
-      } else if (b.noShow){
-        statusHtml = `<span class="method-tag" style="background:var(--red-bg); color:var(--red);">No-show</span>`;
+        tag = `<span class="tag tag-pending">Pending payment</span>`;
+      } else if (b.status === 'logged'){
+        tag = `<span class="tag tag-logged">Logged — $${(b.collected||0).toFixed(2)} collected</span>`;
+        actions = `<button class="btn btn-ghost" style="padding:6px 12px; font-size:11px;" onclick="openEdit('${b.uid}')">Edit Completed</button>`;
       } else {
-        const match = findMatchingPayment(b);
-        if (match){
-          statusHtml = `<span class="method-tag ${methodClass(match.method)}">Logged — $${match.amount.toFixed(2)} (${methodLabel(match.method)})</span>`;
-        } else {
-          statusHtml = `
-            <button class="btn" style="border-color:var(--red); color:var(--red); padding:6px 12px; font-size:11px;" onclick="markNoShow('${b.uid}')">No-show</button>
-            <button class="btn" style="padding:6px 12px; font-size:11px;" onclick="chargeRemainderFor('${b.uid}')">Charge Card</button>
-            <button class="btn btn-solid" style="padding:6px 12px; font-size:11px;" onclick="prefillPaymentFrom('${b.uid}')">Log Payment</button>
-          `;
-        }
+        // confirmed — every action is manual, any time, no gating on start time
+        actions = `
+          <button class="btn btn-ghost" style="padding:6px 12px; font-size:11px;" onclick="openEdit('${b.uid}')">Edit</button>
+          <button class="btn btn-danger" style="padding:6px 12px; font-size:11px;" onclick="openCancelNoShow('${b.uid}')">Cancel / No-show</button>
+          <button class="btn btn-solid" style="padding:6px 12px; font-size:11px;" onclick="openCompletePayment('${b.uid}')">Complete Payment</button>
+        `;
       }
 
+      const remainder = Math.round(((b.totalPrice||0) - (b.collected||0)) * 100) / 100;
+      const remainderNote = b.status === 'confirmed' ? ` · $${remainder.toFixed(2)} remaining` : '';
+
       return `
-        <div style="display:flex; justify-content:space-between; align-items:center; padding:14px 0; border-bottom:1px solid var(--line); gap:14px; flex-wrap:wrap;">
-          <div>
-            <div style="font-family:'Fraunces',serif; font-size:15px;">${b.attendeeName || 'Unknown'}</div>
-            <div style="font-size:12.5px; color:var(--ink-soft);">${dateLabel} · ${serviceName}</div>
+        <div class="appt-row">
+          <div class="appt-left">
+            <div class="name">${b.attendeeName || 'Unknown'}${noteIcon}</div>
+            <div class="meta">${dateLabel} · ${serviceName} · $${(b.totalPrice||0).toFixed(2)} total${remainderNote}</div>
           </div>
-          <div style="display:flex; gap:8px; align-items:center;">${statusHtml}</div>
+          <div class="appt-right">${tag} ${actions}</div>
         </div>
       `;
     }).join('');
   }
 
-  async function markNoShow(appointmentId){
-    if (!confirm("Mark this appointment as a no-show?")) return;
+  // ===== Complete Payment =====
+  function openCompletePayment(uid){
+    const b = findBooking(uid);
+    const modal = document.getElementById('modal-content');
+    const serviceName = SLUG_TO_SERVICE[b.eventType] || b.title;
+    modal.innerHTML = `
+      <h2>Complete Payment</h2>
+      <div class="sub">${b.attendeeName} · ${new Date(b.start).toLocaleDateString('en-US',{month:'short', day:'numeric'})} at ${new Date(b.start).toLocaleTimeString('en-US',{hour:'numeric', minute:'2-digit'})}</div>
+
+      ${b.card ? `<div class="saved-card-box"><span class="chip">${b.card.brand}</span> Card on file ending in ${b.card.last4}</div>` : `<div class="method-note warn" style="margin-bottom:16px;">No card on file for this client.</div>`}
+
+      <div class="method-note" style="margin-bottom:16px;">
+        Total $${(b.totalPrice||0).toFixed(2)} · Already collected $${(b.collected||0).toFixed(2)} · <b style="color:var(--ink);" id="cp-remainder-label"></b>
+      </div>
+
+      <div class="field">
+        <label>Service(s)</label>
+        <div class="svc-checkbox-group" id="cp-svc-group">
+          ${SERVICES.map(s => `<label><input type="checkbox" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${s.name === serviceName ? 'checked' : ''} onchange="cpUpdateAmount('${uid}')"> ${s.name} — $${s.price}</label>`).join('')}
+          <label class="custom-svc-row">
+            <input type="checkbox" id="cp-custom-check" onchange="cpToggleCustom('${uid}')">
+            <span>Other:</span>
+            <input type="text" id="cp-custom-title" placeholder="Custom service" disabled oninput="cpUpdateAmount('${uid}')">
+            <input type="number" id="cp-custom-price" placeholder="$0.00" step="0.01" disabled oninput="cpUpdateAmount('${uid}')">
+          </label>
+        </div>
+      </div>
+
+      <div class="field">
+        <label id="cp-amount-label">Amount</label>
+        <input type="number" id="cp-amount" step="0.01" value="${Math.abs((b.totalPrice||0) - (b.collected||0)).toFixed(2)}">
+      </div>
+
+      <div class="field">
+        <label id="cp-method-label">Payment method</label>
+        <select id="cp-method" onchange="cpMethodChanged('${uid}')"></select>
+        <div class="method-note" id="cp-method-note"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-solid" id="cp-submit-btn" onclick="cpSubmit('${uid}')">Complete Payment</button>
+      </div>
+    `;
+    document.getElementById('modal-backdrop').hidden = false;
+    cpUpdateAmount(uid);
+  }
+  let cpMode = {};
+  function cpToggleCustom(uid){
+    const checked = document.getElementById('cp-custom-check').checked;
+    document.getElementById('cp-custom-title').disabled = !checked;
+    document.getElementById('cp-custom-price').disabled = !checked;
+    cpUpdateAmount(uid);
+  }
+  function cpUpdateAmount(uid){
+    const b = findBooking(uid);
+    const checked = document.querySelectorAll('#cp-svc-group input[type="checkbox"]:checked:not(#cp-custom-check)');
+    let total = Array.from(checked).reduce((s,cb) => s + parseFloat(cb.dataset.price||0), 0);
+    if (document.getElementById('cp-custom-check').checked){
+      total += parseFloat(document.getElementById('cp-custom-price').value) || 0;
+    }
+    const remainder = Math.round((total - (b.collected||0)) * 100) / 100;
+    cpMode[uid] = remainder < 0 ? 'refund' : 'charge';
+    document.getElementById('cp-amount').value = Math.abs(remainder).toFixed(2);
+    cpApplyMode(uid, remainder);
+  }
+  function cpApplyMode(uid, remainder){
+    const b = findBooking(uid);
+    const mode = cpMode[uid] || 'charge';
+    const remLabel = document.getElementById('cp-remainder-label');
+    const amtLabel = document.getElementById('cp-amount-label');
+    const methodLabelEl = document.getElementById('cp-method-label');
+    const methodSel = document.getElementById('cp-method');
+    const submitBtn = document.getElementById('cp-submit-btn');
+    const cardLabel = b.card ? `${b.card.brand} •••• ${b.card.last4}` : null;
+
+    if (mode === 'refund'){
+      remLabel.textContent = `Refund owed: $${Math.abs(remainder).toFixed(2)}`;
+      amtLabel.textContent = 'Amount to refund';
+      methodLabelEl.textContent = 'Refund method';
+      methodSel.innerHTML = (cardLabel ? `<option value="refund_card">Refund to saved card — ${cardLabel}</option>` : '') + `
+        <option value="refund_cash">Refunded in cash — log only</option>
+        <option value="refund_zelle">Refunded via Payment App — log only</option>
+        <option value="refund_other">Already refunded elsewhere — log only</option>
+      `;
+      submitBtn.textContent = 'Refund & Complete';
+    } else {
+      remLabel.textContent = `Remainder due: $${remainder.toFixed(2)}`;
+      amtLabel.textContent = 'Amount to collect now';
+      methodLabelEl.textContent = 'Payment method';
+      methodSel.innerHTML = `
+        <option value="cash">Cash</option>
+        <option value="zelle">Payment App (Zelle, Venmo, etc.)</option>
+        ${cardLabel ? `<option value="charge_card">Charge saved card — ${cardLabel}</option>` : ''}
+        <option value="card_logged">Card (already charged elsewhere) — log only</option>
+      `;
+      submitBtn.textContent = 'Complete Payment';
+    }
+    cpMethodChanged(uid);
+  }
+  function cpMethodChanged(uid){
+    const method = document.getElementById('cp-method').value;
+    const note = document.getElementById('cp-method-note');
+    const btn = document.getElementById('cp-submit-btn');
+    const mode = cpMode[uid] || 'charge';
+    if (method === 'charge_card'){
+      note.textContent = "This will charge the client's saved card for real, right now.";
+      note.className = 'method-note charge';
+      btn.textContent = 'Charge & Complete';
+    } else if (method === 'refund_card'){
+      note.textContent = "This will refund the client's saved card for real, right now.";
+      note.className = 'method-note charge';
+      btn.textContent = 'Refund & Complete';
+    } else if (method === 'card_logged' || (method && method.startsWith('refund_') && method !== 'refund_card')){
+      note.textContent = mode === 'refund'
+        ? "This only logs that the refund already happened some other way — no refund is processed here."
+        : "This only logs the payment — no charge happens. Use this if the card was already run some other way.";
+      note.className = 'method-note warn';
+      btn.textContent = 'Log & Complete';
+    } else {
+      note.textContent = "This only logs the payment — no charge happens.";
+      note.className = 'method-note';
+      btn.textContent = mode === 'refund' ? 'Log & Complete' : 'Complete Payment';
+    }
+  }
+  async function cpSubmit(uid){
+    const b = findBooking(uid);
+    const amount = parseFloat(document.getElementById('cp-amount').value);
+    const method = document.getElementById('cp-method').value;
+    const mode = cpMode[uid] || 'charge';
+    if (!amount || amount <= 0){ showToast('Enter a valid amount.', true); return; }
+
+    const checked = document.querySelectorAll('#cp-svc-group input[type="checkbox"]:checked:not(#cp-custom-check)');
+    const serviceNames = Array.from(checked).map(cb => cb.value);
+    let finalTotal = Array.from(checked).reduce((s,cb) => s + parseFloat(cb.dataset.price||0), 0);
+    if (document.getElementById('cp-custom-check').checked){
+      const title = document.getElementById('cp-custom-title').value.trim();
+      if (title) serviceNames.push(title);
+      finalTotal += parseFloat(document.getElementById('cp-custom-price').value) || 0;
+    }
+
+    const label = (method === 'charge_card') ? `Charge ${b.card.brand} •••• ${b.card.last4} for $${amount.toFixed(2)} right now?`
+      : (method === 'refund_card') ? `Refund ${b.card.brand} •••• ${b.card.last4} for $${amount.toFixed(2)} right now?`
+      : null;
+    if (label && !confirm(label)) return;
+
+    const btn = document.getElementById('cp-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Processing…';
     try {
-      const res = await fetch('/.netlify/functions/mark-no-show', {
+      const res = await fetch('/.netlify/functions/complete-payment', {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ appointmentId })
+        body: JSON.stringify({ appointmentId: uid, finalTotal: finalTotal > 0 ? finalTotal : undefined, amount, mode, method, services: serviceNames })
       });
-      if (!res.ok) throw new Error((await res.json()).error || 'Failed to mark no-show');
-      const booking = scheduleBookings.find(b => b.uid === appointmentId);
-      if (booking) booking.noShow = true;
-      renderScheduleList();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to complete payment');
+      showToast(mode === 'refund' ? `Refunded $${amount.toFixed(2)}.` : `Payment of $${amount.toFixed(2)} completed.`);
+      closeModal();
+      await loadSchedule();
     } catch (err){
-      alert("Couldn't mark as no-show: " + err.message);
+      showToast("Couldn't complete this: " + err.message, true);
+      btn.disabled = false;
+      btn.textContent = mode === 'refund' ? 'Refund & Complete' : 'Complete Payment';
     }
   }
 
-  async function chargeRemainderFor(bookingUid){
-    const booking = scheduleBookings.find(b => b.uid === bookingUid);
-    if (!booking) return;
+  // ===== Edit / Edit Completed =====
+  function openEdit(uid){
+    const b = findBooking(uid);
+    const modal = document.getElementById('modal-content');
+    const start = new Date(b.start);
+    const dateStr = start.toISOString().slice(0,10);
+    const timeStr = start.toTimeString().slice(0,5);
+    const serviceName = SLUG_TO_SERVICE[b.eventType] || b.title;
+    const isKnownService = SERVICES.some(s => s.name === serviceName);
+    const isCompleted = ['logged', 'cancelled', 'no_show'].includes(b.status);
+    const nameParts = (b.attendeeName || '').split(' ');
 
-    const totalPrice = SLUG_TO_PRICE[booking.eventType];
-    const defaultRemainder = totalPrice ? (totalPrice * 0.5).toFixed(2) : "";
-    const amountStr = prompt(`Charge the saved card for how much?`, defaultRemainder);
-    if (!amountStr) return;
-    const amount = parseFloat(amountStr);
-    if (!amount || amount <= 0){
-      alert("Please enter a valid amount.");
-      return;
+    modal.innerHTML = `
+      <h2>${isCompleted ? 'Edit Completed Appointment' : 'Edit Appointment'}${b.notes ? ` <span class="note-icon" title="${escapeAttr(b.notes)}" onclick="showNote('${uid}')">&#128221;</span>` : ''}</h2>
+      <div class="sub">${isCompleted
+        ? `This appointment is already closed out. Changing the total here will charge or refund the difference right away.`
+        : "Changes here don't charge or log any payment — the remainder just updates for the next Complete Payment."}</div>
+
+      ${b.card ? `<div class="saved-card-box"><span class="chip">${b.card.brand}</span> Card on file ending in ${b.card.last4}</div>` : ''}
+
+      <div class="field"><label>First name</label><input type="text" id="ed-first-name" value="${escapeAttr(nameParts[0]||'')}"></div>
+      <div class="field"><label>Last name</label><input type="text" id="ed-last-name" value="${escapeAttr(nameParts.slice(1).join(' ')||'')}"></div>
+      <div class="field"><label>Email</label><input type="email" id="ed-email" value="${escapeAttr(b.attendeeEmail||'')}"></div>
+      <div class="field"><label>Date</label><input type="date" id="ed-date" value="${dateStr}"></div>
+      <div class="field"><label>Time</label><input type="time" id="ed-time" value="${timeStr}"></div>
+
+      <div class="field">
+        <label>Service</label>
+        <div class="svc-checkbox-group" id="ed-svc-group">
+          ${SERVICES.map(s => `<label><input type="radio" name="ed-svc" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${s.name === serviceName ? 'checked' : ''} onchange="edUpdatePrice()"> ${s.name} — $${s.price}</label>`).join('')}
+          <label class="custom-svc-row">
+            <input type="radio" name="ed-svc" id="ed-custom-check" value="__custom__" ${!isKnownService ? 'checked' : ''} onchange="edToggleCustom()">
+            <span>Other:</span>
+            <input type="text" id="ed-custom-title" placeholder="Custom service" value="${!isKnownService ? escapeAttr(serviceName) : ''}" ${isKnownService ? 'disabled' : ''} oninput="edUpdatePrice()">
+            <input type="number" id="ed-custom-price" placeholder="$0.00" step="0.01" value="${!isKnownService ? (b.totalPrice||'') : ''}" ${isKnownService ? 'disabled' : ''} oninput="edUpdatePrice()">
+          </label>
+        </div>
+      </div>
+
+      <div class="field"><label>Price</label><input type="number" id="ed-price" step="0.01" value="${(b.totalPrice||0).toFixed(2)}"></div>
+      <div class="field"><label>Notes</label><textarea id="ed-notes" rows="3" placeholder="Anything worth remembering about this client or booking...">${escapeAttr(b.notes||'')}</textarea></div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-solid" id="ed-submit-btn" onclick="edSubmit('${uid}')">${isCompleted ? 'Save & Settle' : 'Save Changes'}</button>
+      </div>
+    `;
+    document.getElementById('modal-backdrop').hidden = false;
+  }
+  function edToggleCustom(){
+    const checked = document.getElementById('ed-custom-check').checked;
+    document.getElementById('ed-custom-title').disabled = !checked;
+    document.getElementById('ed-custom-price').disabled = !checked;
+    edUpdatePrice();
+  }
+  function edUpdatePrice(){
+    const checked = document.querySelector('#ed-svc-group input[name="ed-svc"]:checked');
+    if (!checked) return;
+    if (checked.id === 'ed-custom-check'){
+      document.getElementById('ed-price').value = parseFloat(document.getElementById('ed-custom-price').value || 0).toFixed(2);
+    } else {
+      document.getElementById('ed-price').value = parseFloat(checked.dataset.price).toFixed(2);
+    }
+  }
+  async function edSubmit(uid){
+    const b = findBooking(uid);
+    const firstName = document.getElementById('ed-first-name').value.trim();
+    const lastName = document.getElementById('ed-last-name').value.trim();
+    const email = document.getElementById('ed-email').value.trim();
+    const dateStr = document.getElementById('ed-date').value;
+    const timeStr = document.getElementById('ed-time').value;
+    const notes = document.getElementById('ed-notes').value.trim();
+
+    const checked = document.querySelector('#ed-svc-group input[name="ed-svc"]:checked');
+    let serviceName, serviceSlug, services;
+    if (checked.id === 'ed-custom-check'){
+      serviceName = document.getElementById('ed-custom-title').value.trim();
+      if (!serviceName){ showToast('Enter a title for the custom service.', true); return; }
+      serviceSlug = slugify(serviceName);
+    } else {
+      serviceName = checked.value;
+      serviceSlug = checked.dataset.slug;
+    }
+    services = [serviceName];
+    const newPrice = parseFloat(document.getElementById('ed-price').value);
+
+    const isCompleted = ['logged', 'cancelled', 'no_show'].includes(b.status);
+    if (isCompleted && newPrice !== b.totalPrice){
+      if (!confirm("This will charge or refund the saved card for the difference right now. Continue?")) return;
     }
 
-    if (!confirm(`Charge ${booking.attendeeEmail}'s saved card $${amount.toFixed(2)}? This happens immediately.`)) return;
-
+    const btn = document.getElementById('ed-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
     try {
-      const res = await fetch('/.netlify/functions/charge-remainder', {
-        method: 'POST',
-        headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ email: booking.attendeeEmail, amount })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Charge failed');
-
-      alert(`Charged $${amount.toFixed(2)} to the card ending in ${data.last4 || '????'}.`);
-
-      // Log this as a confirmed payment so it shows as "Logged" going forward.
-      const nameParts = (booking.attendeeName || '').split(' ');
-      await fetch('/.netlify/functions/payments', {
+      const res = await fetch('/.netlify/functions/update-appointment', {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          date: booking.start.slice(0,10),
-          firstName: nameParts[0] || '',
-          lastName: nameParts.slice(1).join(' ') || '',
-          services: [SLUG_TO_SERVICE[booking.eventType] || booking.eventType],
-          amount, method: 'card',
-          calBookingUid: booking.uid
+          appointmentId: uid, firstName, lastName, email,
+          startTime: new Date(`${dateStr}T${timeStr}:00`).toISOString(),
+          serviceSlug, serviceName, newPrice, notes, services
         })
       });
-      await loadAllData();
-      renderScheduleList();
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save changes');
+      showToast('Appointment updated.');
+      closeModal();
+      await loadSchedule();
     } catch (err){
-      alert("Couldn't charge this card: " + err.message);
+      showToast("Couldn't save this: " + err.message, true);
+      btn.disabled = false;
+      btn.textContent = isCompleted ? 'Save & Settle' : 'Save Changes';
     }
   }
 
-  function prefillPaymentFrom(bookingUid){
-    const booking = scheduleBookings.find(b => b.uid === bookingUid);
-    if (!booking) return;
+  // ===== Cancel / No-show (combined) =====
+  function openCancelNoShow(uid){
+    const b = findBooking(uid);
+    const modal = document.getElementById('modal-content');
+    const hoursUntil = Math.round((new Date(b.start) - new Date()) / 3600000);
+    const withinPolicyWindow = hoursUntil < 36 && hoursUntil >= 0;
+    const collected = b.collected || 0;
+    modal.innerHTML = `
+      <h2>Cancel / No-show</h2>
+      <div class="sub">${b.attendeeName} · ${new Date(b.start).toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric'})} at ${new Date(b.start).toLocaleTimeString('en-US',{hour:'numeric', minute:'2-digit'})}</div>
 
-    const nameParts = (booking.attendeeName || '').split(' ');
-    document.getElementById('add-first-name').value = nameParts[0] || '';
-    document.getElementById('add-last-name').value = nameParts.slice(1).join(' ') || '';
-    document.getElementById('add-date').value = booking.start.slice(0, 10);
-    document.getElementById('add-cal-uid').value = booking.uid;
-    document.getElementById('add-cal-note').style.display = 'block';
+      <div class="field">
+        <label>Reason</label>
+        <div class="svc-checkbox-group" style="flex-direction:column; align-items:flex-start; max-height:none;">
+          <label style="width:100%;"><input type="radio" name="cns-reason" value="cancelled" checked onchange="cnsReasonChanged()"> Client cancelled</label>
+          <label style="width:100%;"><input type="radio" name="cns-reason" value="no_show" onchange="cnsReasonChanged()"> No-show</label>
+        </div>
+      </div>
 
-    const serviceName = SLUG_TO_SERVICE[booking.eventType];
-    document.querySelectorAll('#svc-checkbox-group input[type="checkbox"]:not(#custom-svc-check)').forEach(cb => {
-      cb.checked = (cb.value === serviceName);
-    });
-    updateAutoAmount();
+      <div class="method-note" style="margin-bottom:16px;" id="cns-window-note">
+        Deposit collected: <b style="color:var(--ink);">$${collected.toFixed(2)}</b> · ${withinPolicyWindow ? 'Inside 36-hr window' : 'Outside 36-hr window'}
+      </div>
 
-    closeSchedule();
-    document.getElementById('add-first-name').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      <div class="field">
+        <label>Outcome</label>
+        <div class="svc-checkbox-group" style="flex-direction:column; align-items:flex-start; max-height:none;">
+          <label style="width:100%;"><input type="radio" name="cns-mode" value="apply_fee" ${withinPolicyWindow ? 'checked' : ''} onchange="cnsModeChanged()"> Keep $${collected.toFixed(2)} (fee)</label>
+          <label style="width:100%;"><input type="radio" name="cns-mode" value="refund" ${!withinPolicyWindow ? 'checked' : ''} onchange="cnsModeChanged()"> Refund $${collected.toFixed(2)}</label>
+        </div>
+      </div>
+
+      <div class="field" id="cns-refund-method-field" hidden>
+        <label>Refund method</label>
+        <select id="cns-refund-method">
+          ${b.card ? `<option value="refund_card">Refund to saved card — ${b.card.brand} •••• ${b.card.last4}</option>` : ''}
+          <option value="refund_cash">Refunded in cash — log only</option>
+          <option value="refund_zelle">Refunded via Payment App — log only</option>
+          <option value="refund_other">Already refunded elsewhere — log only</option>
+        </select>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Back</button>
+        <button class="btn btn-danger" id="cns-submit-btn" onclick="cnsSubmit('${uid}')">Confirm Cancellation</button>
+      </div>
+    `;
+    document.getElementById('modal-backdrop').hidden = false;
+    cnsReasonChanged();
   }
+  function cnsReasonChanged(){
+    const reason = document.querySelector('input[name="cns-reason"]:checked').value;
+    document.getElementById('cns-window-note').style.display = reason === 'cancelled' ? '' : 'none';
+    document.getElementById('cns-submit-btn').textContent = reason === 'cancelled' ? 'Confirm Cancellation' : 'Confirm No-show';
+  }
+  function cnsModeChanged(){
+    const mode = document.querySelector('input[name="cns-mode"]:checked').value;
+    document.getElementById('cns-refund-method-field').hidden = (mode !== 'refund');
+  }
+  async function cnsSubmit(uid){
+    const b = findBooking(uid);
+    const reason = document.querySelector('input[name="cns-reason"]:checked').value;
+    const outcome = document.querySelector('input[name="cns-mode"]:checked').value;
+    const refundMethod = outcome === 'refund' ? document.getElementById('cns-refund-method').value : undefined;
+
+    if (outcome === 'refund' && refundMethod === 'refund_card'){
+      if (!confirm(`Refund ${b.card.brand} •••• ${b.card.last4} for $${(b.collected||0).toFixed(2)} right now?`)) return;
+    }
+
+    const btn = document.getElementById('cns-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      const res = await fetch('/.netlify/functions/cancel-appointment', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ appointmentId: uid, reason, outcome, refundMethod })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save this outcome');
+      showToast(reason === 'cancelled' ? 'Marked as cancelled.' : 'Marked as no-show.');
+      closeModal();
+      await loadSchedule();
+    } catch (err){
+      showToast("Couldn't save this: " + err.message, true);
+      btn.disabled = false;
+      btn.textContent = reason === 'cancelled' ? 'Confirm Cancellation' : 'Confirm No-show';
+    }
+  }
+
+  document.getElementById('modal-backdrop').addEventListener('click', (e) => {
+    if (e.target.id === 'modal-backdrop') closeModal();
+  });
+
 
   function pad(n){ return n.toString().padStart(2,"0"); }
   function toDateStr(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
