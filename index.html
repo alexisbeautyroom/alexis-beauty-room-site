@@ -1211,7 +1211,7 @@
         backBtn.hidden = true;
 
         const deposit = Math.round(wizState.service.price * 0.5 * 100) / 100;
-        pendingBookingInfo = { name: fullName, email, phone, amount: deposit };
+        pendingBookingInfo = { name: fullName, email, phone, amount: deposit, appointmentId: data.appointmentId };
 
         try {
           const depositRes = await fetch('/.netlify/functions/create-deposit-intent', {
@@ -1268,6 +1268,29 @@
       errorBox.textContent = error.message || "Payment failed — please check your card details and try again.";
       payBtn.disabled = false;
       payBtn.textContent = "Pay Deposit";
+      return;
+    }
+
+    // Payment succeeded — now flip the hold from "pending" to "confirmed".
+    // If this step fails, the deposit was still charged, so we must never
+    // tell the client to re-book (that could cause a second charge).
+    try {
+      const confirmRes = await fetch('/.netlify/functions/confirm-appointment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appointmentId: pendingBookingInfo.appointmentId })
+      });
+
+      if (!confirmRes.ok){
+        document.getElementById('payment-step').hidden = true;
+        document.getElementById('confirm-summary').innerHTML =
+          `<div class="cs-row"><span>Your deposit payment succeeded, but we couldn't finalize the appointment automatically. Don't worry — your payment went through and we'll confirm your spot directly. If you don't hear from us within a day, please reach out.</span></div>`;
+        return;
+      }
+    } catch (confirmErr){
+      document.getElementById('payment-step').hidden = true;
+      document.getElementById('confirm-summary').innerHTML =
+        `<div class="cs-row"><span>Your deposit payment succeeded, but we couldn't finalize the appointment automatically. Don't worry — your payment went through and we'll confirm your spot directly. If you don't hear from us within a day, please reach out.</span></div>`;
       return;
     }
 
