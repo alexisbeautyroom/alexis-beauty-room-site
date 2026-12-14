@@ -658,6 +658,27 @@
   }
 
   // ===== Schedule tab v2 =====
+  async function loadSchedule(){
+    const status = document.getElementById('sched-status');
+    const from = document.getElementById('sched-from').value;
+    const to = document.getElementById('sched-to').value;
+    if (!from || !to){
+      status.textContent = "Pick a date range.";
+      return;
+    }
+    status.textContent = "Loading…";
+    try {
+      const res = await fetch(`/.netlify/functions/get-appointments?from=${from}&to=${to}`, { headers: apiHeaders() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load schedule');
+      scheduleBookings = (data.bookings || []).sort((a,b) => a.start.localeCompare(b.start));
+      status.textContent = `${scheduleBookings.length} appointment${scheduleBookings.length!==1?'s':''} in this range.`;
+      renderScheduleList();
+    } catch (err){
+      status.textContent = "Couldn't load schedule: " + err.message;
+    }
+  }
+
   function escapeAttr(s){ return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
   function findBooking(uid){ return scheduleBookings.find(b => b.uid === uid); }
   function closeModal(){ document.getElementById('modal-backdrop').hidden = true; }
