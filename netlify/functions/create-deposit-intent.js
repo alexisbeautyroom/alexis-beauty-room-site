@@ -30,7 +30,7 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid JSON body' }) };
   }
 
-  const { amount, email, name, serviceName } = payload;
+  const { amount, email, name, serviceName, appointmentId } = payload;
   if (!amount || !email) {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required fields: amount, email' }) };
   }
@@ -64,14 +64,24 @@ exports.handler = async (event) => {
     // The description shows up as the charge's label in Stripe and in our
     // own admin panel's payment log (via stripe-transactions.js), so give
     // it the actual service name rather than leaving it generic.
+    //
+    // metadata.source = 'deposit' is how stripe-transactions.js tells this
+    // charge apart from a later admin-triggered charge/refund (those get
+    // tagged 'admin_action' and are excluded from that live pull, since
+    // they're logged in our own payments table instead). metadata.appointment_id
+    // lets us look this PaymentIntent back up from the appointment if we
+    // ever need to (we also store it directly on the appointment row once
+    // payment succeeds, via confirm-appointment.js).
     const piParams = new URLSearchParams({
       amount: String(Math.round(amount * 100)),
       currency: 'usd',
       customer: customerId,
       'automatic_payment_methods[enabled]': 'true',
       setup_future_usage: 'off_session',
-      description: serviceName ? `Deposit — ${serviceName}` : 'Deposit'
+      description: serviceName ? `Deposit — ${serviceName}` : 'Deposit',
+      'metadata[source]': 'deposit'
     });
+    if (appointmentId) piParams.append('metadata[appointment_id]', appointmentId);
     const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
       headers: { 'Authorization': authHeader, 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -83,7 +93,7 @@ exports.handler = async (event) => {
     return {
       statusCode: 200,
       headers: CORS_HEADERS,
-      body: JSON.stringify({ clientSecret: piData.client_secret, customerId })
+      body: JSON.stringify({ clientSecret: piData.client_secret, customerId, paymentIntentId: piData.id })
     };
   } catch (err) {
     return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
