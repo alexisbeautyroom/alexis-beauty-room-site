@@ -1217,10 +1217,15 @@
           const depositRes = await fetch('/.netlify/functions/create-deposit-intent', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount: deposit, email, name: fullName, serviceName: wizState.service.name })
+            body: JSON.stringify({ amount: deposit, email, name: fullName, serviceName: wizState.service.name, appointmentId: data.appointmentId })
           });
           const depositData = await depositRes.json();
           if (!depositRes.ok) throw new Error(depositData.error || "Couldn't start the deposit payment.");
+
+          // Needed later so confirm-appointment.js can store exactly which
+          // charge collected this deposit (for a precise refund later, if
+          // one's ever needed from the Schedule tab).
+          pendingBookingInfo.paymentIntentId = depositData.paymentIntentId;
 
           stripeElements = stripe.elements({ clientSecret: depositData.clientSecret });
           const paymentElement = stripeElements.create('payment');
@@ -1284,7 +1289,7 @@
       const confirmRes = await fetch('/.netlify/functions/confirm-appointment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ appointmentId: pendingBookingInfo.appointmentId })
+        body: JSON.stringify({ appointmentId: pendingBookingInfo.appointmentId, paymentIntentId: pendingBookingInfo.paymentIntentId })
       });
 
       if (!confirmRes.ok){
