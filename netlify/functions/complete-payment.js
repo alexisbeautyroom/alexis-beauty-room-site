@@ -74,8 +74,27 @@ exports.handler = async (event) => {
     const appt = apptRows[0];
     const serviceLabel = Array.isArray(services) && services.length ? services.join(', ') : appt.service_name;
 
+    // Claim this appointment BEFORE touching Stripe: the status flip only
+    // succeeds if it's still 'confirmed'. This is what actually prevents a
+    // double-charge/double-refund — two near-simultaneous requests (a slow
+    // retry, two admin tabs) can't both pass this, because only one PATCH
+    // can win the race on the database row. The other gets 0 rows back and
+    // stops here, before any money moves.
+    const claimRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&status=eq.confirmed`, {
+      method: 'PATCH',
+      headers: sbHeaders,
+      body: JSON.stringify({ status: 'logged', total_price: finalTotal || appt.total_price })
+    });
+    const claimedRows = await claimRes.json().catch(() => []);
+    if (!claimRes.ok || !Array.isArray(claimedRows) || claimedRows.length === 0) {
+      return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'This appointment was already completed or changed — please refresh the Schedule and try again.' }) };
+    }
+
     let loggedAmount = amount;   // positive = charge, negative = refund (payments table convention)
     let last4 = null;
+    let moneyMoved = false; // once true, a failure must NOT revert the claim above — the charge/refund already happened
+
+    try {
 
     if (mode === 'charge' && method === 'charge_card') {
       if (!STRIPE_SECRET_KEY) throw new Error('Server is missing STRIPE_SECRET_KEY');
@@ -102,11 +121,19 @@ exports.handler = async (event) => {
       });
       const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
         method: 'POST',
-        headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: {
+          Authorization: stripeAuth,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          // Tied to this specific appointment's one-time Complete Payment
+          // action — safe as a fixed key since this action can only ever
+          // run once per appointment (the claim above guarantees that).
+          'Idempotency-Key': `complete-charge-${appointmentId}`
+        },
         body: piParams.toString()
       });
       const piData = await piRes.json();
       if (!piRes.ok) throw new Error((piData.error && piData.error.message) || 'Card charge failed');
+      moneyMoved = true;
       loggedAmount = amount;
     }
 
@@ -122,17 +149,28 @@ exports.handler = async (event) => {
       });
       const refundRes = await fetch('https://api.stripe.com/v1/refunds', {
         method: 'POST',
-        headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: {
+          Authorization: stripeAuth,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'Idempotency-Key': `complete-refund-${appointmentId}`
+        },
         body: refundParams.toString()
       });
       const refundData = await refundRes.json();
       if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
+      moneyMoved = true;
       loggedAmount = -amount;
     }
 
     if (mode === 'refund' && method !== 'refund_card') {
       loggedAmount = -amount; // refunded cash/Zelle/elsewhere — log only, no real refund call
     }
+
+    // Cash/Zelle/"already handled elsewhere" methods never call Stripe, but
+    // by this point the admin has already physically handled that money in
+    // person — it's just as irreversible from our system's point of view as
+    // a real Stripe call, so treat it the same way for the revert logic below.
+    moneyMoved = true;
 
     // Map the method down to what the payments table/admin UI already uses.
     const loggedMethod = (method === 'charge_card' || method === 'card_logged' || method === 'refund_card' || method === 'refund_other')
@@ -157,19 +195,25 @@ exports.handler = async (event) => {
       throw new Error(payErr.message || 'Payment went through, but logging it failed — record it manually.');
     }
 
-    // Lock in the final total (if the admin changed the checked services)
-    // and mark this appointment as closed out.
-    const updateFields = { status: 'logged' };
-    if (finalTotal) updateFields.total_price = finalTotal;
-
-    const updateRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
-      method: 'PATCH',
-      headers: sbHeaders,
-      body: JSON.stringify(updateFields)
-    });
-    if (!updateRes.ok) throw new Error('Payment was recorded, but updating the appointment status failed.');
-
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, last4 }) };
+
+    } catch (innerErr) {
+      if (!moneyMoved) {
+        // Nothing actually happened (declined card, no saved card, etc.) —
+        // safe to put the appointment back exactly as it was so she can
+        // just try again, rather than leaving it stuck as "logged" with
+        // nothing actually collected.
+        await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&status=eq.logged`, {
+          method: 'PATCH', headers: sbHeaders,
+          body: JSON.stringify({ status: 'confirmed', total_price: appt.total_price })
+        }).catch(() => {});
+        throw innerErr;
+      }
+      // Money already moved (card charged/refunded, or cash/Zelle handled in
+      // person) — do NOT revert the status, that would hide a real
+      // transaction. Just surface the error so she knows to log it by hand.
+      throw innerErr;
+    }
   } catch (err) {
     return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
   }
