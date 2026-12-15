@@ -2,6 +2,41 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 const HOLD_MINUTES = 10;
 
+// Same rolling 4-week online-booking window as index.html's calendar and
+// get-availability.js — enforced again here since this is the function
+// that actually creates the booking, so it can't be bypassed by calling
+// the API directly with a date the calendar UI would never have allowed.
+const BOOKING_WINDOW_DAYS = 28;
+const BOOKING_WINDOW_ROLLOVER_HOUR = 7;
+
+function getBookingWindowMaxDateStr() {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false
+  });
+  const parts = dtf.formatToParts(new Date());
+  const get = t => parseInt(parts.find(p => p.type === t).value, 10);
+  const y = get('year'), m = get('month'), d = get('day');
+  const hour = get('hour') === 24 ? 0 : get('hour');
+
+  let effectiveDay = new Date(Date.UTC(y, m - 1, d));
+  if (hour < BOOKING_WINDOW_ROLLOVER_HOUR) effectiveDay.setUTCDate(effectiveDay.getUTCDate() - 1);
+  effectiveDay.setUTCDate(effectiveDay.getUTCDate() + BOOKING_WINDOW_DAYS);
+  return effectiveDay.toISOString().slice(0, 10);
+}
+
+// The calendar date (in Chicago wall-clock time) that a given instant falls
+// on — used to check the requested appointment's start time against the
+// window cutoff and the blocked-dates list, both of which are Chicago-local
+// calendar dates.
+function toChicagoDateStr(utcDate) {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit'
+  });
+  const parts = dtf.formatToParts(utcDate);
+  const get = t => parts.find(p => p.type === t).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 exports.handler = async (event) => {
   try {
     const body = JSON.parse(event.body);
@@ -9,6 +44,31 @@ exports.handler = async (event) => {
 
     if (!startTime || !serviceSlug || !email) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Missing required fields' }) };
+    }
+
+    // Validate startTime parses to a real date up front. Without this, a
+    // bad value (anything Date can't parse) would blow up later inside
+    // toChicagoDateStr's Intl.DateTimeFormat call with a raw, confusing
+    // 500 "Invalid time value" instead of a clean 400.
+    const start = new Date(startTime);
+    if (isNaN(start.getTime())) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Invalid startTime' }) };
+    }
+
+    // Emergency "pause all new bookings" switch — if she's flipped this on
+    // (e.g. something's wrong and needs fixing first), reject new bookings
+    // here too, not just by hiding slots, so a direct API call can't
+    // sneak past it.
+    const settingsRes = await fetch(`${SUPABASE_URL}/rest/v1/site_settings?id=eq.1&select=booking_paused,booking_paused_message&limit=1`, {
+      headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` }
+    });
+    const settingsRows = await settingsRes.json().catch(() => []);
+    const settingsRow = settingsRes.ok && Array.isArray(settingsRows) ? settingsRows[0] : null;
+    if (settingsRow && settingsRow.booking_paused) {
+      return {
+        statusCode: 400,
+        body: JSON.stringify({ error: settingsRow.booking_paused_message || 'Online booking is temporarily paused — please call or text us to book.' })
+      };
     }
 
     // Price, name and duration come from OUR OWN services table, never from
@@ -29,6 +89,87 @@ exports.handler = async (event) => {
     const totalPrice = Number(svc.price);
     const depositAmount = Math.round(totalPrice * 0.5 * 100) / 100;
 
+    // Enforce the same rolling 4-week public-booking window the calendar UI
+    // enforces client-side and get-availability.js enforces when listing
+    // open slots — repeated here so a direct API call can't sneak past it.
+    const requestedDateStr = toChicagoDateStr(start);
+    if (requestedDateStr > getBookingWindowMaxDateStr()) {
+      return {
+        statusCode: 400,
+        body: JSON.stringify({ error: 'That date is too far out to book online — please call or text us.' })
+      };
+    }
+
+    // Business-hours enforcement — previously ONLY get-availability.js (the
+    // slot-listing endpoint) checked this; a direct API call could still
+    // book outside business hours. Closed here too, now that a day can
+    // have multiple open blocks.
+    const [reqY, reqM, reqD] = requestedDateStr.split('-').map(Number);
+    const reqDow = new Date(Date.UTC(reqY, reqM - 1, reqD, 12, 0)).getUTCDay();
+    const hoursRes = await fetch(`${SUPABASE_URL}/rest/v1/weekly_hours?dow=eq.${reqDow}&select=blocks&limit=1`, {
+      headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` }
+    });
+    const hoursRows = await hoursRes.json().catch(() => []);
+    const dayRow = hoursRes.ok && Array.isArray(hoursRows) ? hoursRows[0] : null;
+    const openBlocks = dayRow && Array.isArray(dayRow.blocks) ? dayRow.blocks : [];
+
+    // Compute requested start/end as Chicago wall-clock minutes-of-day so
+    // they can be compared against the HH:MM blocks stored in weekly_hours.
+    const wallTimeFmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit', hour12: false
+    });
+    function wallMinutesOfDay(d) {
+      const parts = wallTimeFmt.formatToParts(d);
+      const hh = parseInt(parts.find(p => p.type === 'hour').value, 10) % 24;
+      const mm = parseInt(parts.find(p => p.type === 'minute').value, 10);
+      return hh * 60 + mm;
+    }
+    const reqStartMin = wallMinutesOfDay(start);
+    const reqEndMin = reqStartMin + durationMinutes;
+
+    const fitsAnOpenBlock = openBlocks.some(b => {
+      if (!b || typeof b.start !== 'string' || typeof b.end !== 'string') return false;
+      const [bsH, bsM] = b.start.split(':').map(Number);
+      const [beH, beM] = b.end.split(':').map(Number);
+      return reqStartMin >= (bsH * 60 + bsM) && reqEndMin <= (beH * 60 + beM);
+    });
+    if (!fitsAnOpenBlock) {
+      return {
+        statusCode: 400,
+        body: JSON.stringify({ error: 'That time is outside business hours — please pick a different time.' })
+      };
+    }
+
+    // Block dates (or specific hours of a date) the owner has marked off
+    // (vacation, a doctor's appointment, etc.) — defense in depth alongside
+    // the same check in get-availability.js.
+    const blockedRes = await fetch(`${SUPABASE_URL}/rest/v1/blocked_dates?date=eq.${requestedDateStr}&select=full_day,blocks&limit=1`, {
+      headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` }
+    });
+    const blockedRows = await blockedRes.json().catch(() => []);
+    const blockedRow = blockedRes.ok && Array.isArray(blockedRows) ? blockedRows[0] : null;
+    if (blockedRow) {
+      if (blockedRow.full_day !== false) {
+        return {
+          statusCode: 400,
+          body: JSON.stringify({ error: 'That date is not available for booking — please pick another day.' })
+        };
+      }
+      const closedRanges = Array.isArray(blockedRow.blocks) ? blockedRow.blocks : [];
+      const hitsClosedRange = closedRanges.some(r => {
+        if (!r || typeof r.start !== 'string' || typeof r.end !== 'string') return false;
+        const [rsH, rsM] = r.start.split(':').map(Number);
+        const [reH, reM] = r.end.split(':').map(Number);
+        return reqStartMin < (reH * 60 + reM) && reqEndMin > (rsH * 60 + rsM);
+      });
+      if (hitsClosedRange) {
+        return {
+          statusCode: 400,
+          body: JSON.stringify({ error: 'That time is not available — please pick a different time.' })
+        };
+      }
+    }
+
     // Self-clean stale pending holds first, so an abandoned hold on this
     // exact slot doesn't wrongly block this new booking.
     const nowIso = new Date().toISOString();
@@ -42,7 +183,6 @@ exports.handler = async (event) => {
       body: JSON.stringify({ status: 'expired' })
     });
 
-    const start = new Date(startTime);
     const end = new Date(start.getTime() + durationMinutes * 60000);
     const expiresAt = new Date(Date.now() + HOLD_MINUTES * 60000);
 
