@@ -100,9 +100,20 @@ exports.handler = async (event) => {
     }
 
     const records = (data.data || [])
-      .filter(charge => charge.paid && !charge.refunded)
+      .filter(charge => charge.paid)
       .filter(charge => !(charge.metadata && charge.metadata.source === 'admin_action'))
-      .map(charge => {
+      // A charge that's been refunded directly in Stripe (rather than
+      // through this app's own Complete Payment / Cancel / Edit buttons,
+      // which already log their own offsetting entry) needs to show up as
+      // its NET amount here, not its original gross amount — otherwise a
+      // fully-refunded charge would overstate revenue by the full amount,
+      // and a partially-refunded one (charge.refunded is only true for a
+      // FULL refund) would still overstate it by whatever was refunded.
+      // A charge refunded down to exactly $0 is dropped — there's nothing
+      // left to show.
+      .map(charge => ({ charge, netCents: charge.amount - (charge.amount_refunded || 0) }))
+      .filter(({ netCents }) => netCents > 0)
+      .map(({ charge, netCents }) => {
         const name = (charge.billing_details && charge.billing_details.name) || '';
         const [firstName, ...rest] = name.split(' ');
         return {
@@ -110,8 +121,8 @@ exports.handler = async (event) => {
           date: toChicagoDateStr(new Date(charge.created * 1000)),
           firstName: firstName || '',
           lastName: rest.join(' ') || '',
-          services: [charge.description || 'Card payment'],
-          amount: charge.amount / 100,
+          services: [(charge.description || 'Card payment') + (netCents < charge.amount ? ' (partially refunded)' : '')],
+          amount: netCents / 100,
           method: 'card',
           source: 'stripe'
         };
