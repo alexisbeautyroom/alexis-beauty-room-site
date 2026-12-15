@@ -677,12 +677,12 @@
           </ul>
         </div>
         <div>
-          <h4 style="font-size:17px; margin-bottom:12px; color:var(--gold-deep); font-family:'Work Sans',sans-serif; font-weight:600; letter-spacing:0.02em;"> Offs</h4>
+          <h4 style="font-size:17px; margin-bottom:12px; color:var(--gold-deep); font-family:'Work Sans',sans-serif; font-weight:600; letter-spacing:0.02em;">Soak Offs</h4>
           <ul class="svc-list">
-            <li><b> Off</b><span>$20.00 · 30m</span></li>
-            <li><b>Foreign  Off</b><span>$35.00+ · 30m</span></li>
+            <li><b>Soak Off</b><span>$20.00 · 30m</span></li>
+            <li><b>Foreign Soak Off</b><span>$35.00+ · 30m</span></li>
           </ul>
-          <p style="font-size:12.5px; margin-top:10px;">Foreign ‑offs increase depending on severity. Nails only, not toes.</p>
+          <p style="font-size:12.5px; margin-top:10px;">Foreign soak‑offs increase depending on severity. Nails only, not toes.</p>
         </div>
       </div>
     </div>
@@ -827,7 +827,7 @@
       </div>
       <div class="faq-item">
         <button class="faq-q">Do you remove sets from another salon?<span class="plus">+</span></button>
-        <div class="faq-a"><p>Yes — ‑off is $20. If it turns out to be more difficult than expected, the foreign ‑off rate ($35+) applies based on severity. Nails only, not toes.</p></div>
+        <div class="faq-a"><p>Yes — soak‑off is $20. If it turns out to be more difficult than expected, the foreign soak‑off rate ($35+) applies based on severity. Nails only, not toes.</p></div>
       </div>
     </div>
   </div>
@@ -922,7 +922,7 @@
       { name: "XL Gel‑X Full Set", slug: "xl-gel-x-full-set", price: 95, duration: 120 },
       { name: "XXL Gel‑X Full Set", slug: "xxl-gel-x-full-set", price: 105, duration: 120 },
       { name: "Soak Off", slug: "soak-off", price: 20, duration: 30 },
-      { name: "Foreign Soak Off", slug: "foreign-soak-off", price: 1, duration: 30 }
+      { name: "Foreign Soak Off", slug: "foreign-soak-off", price: 35, duration: 30 }
     ],
     pedi: [
       { name: "Gel Pedicure", slug: "gel-pedicure", price: 80, duration: 60 },
@@ -1143,6 +1143,14 @@
     const nextBtn = document.getElementById('wiz-next');
     nextBtn.textContent = (n === 4) ? "Confirm Appointment" : "Continue";
     if (n === 4) renderConfirmSummary();
+
+    // On mobile, picking a service (or a date) near the bottom of a long
+    // list leaves the page scrolled down — the next step's panel then
+    // renders below the fold, looking like the screen "shifted down" until
+    // manually scrolled back up. Bring the top of the wizard into view on
+    // every step change so each new step always starts visible.
+    const wizard = document.getElementById('booking-wizard');
+    if (wizard) wizard.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   document.getElementById('wiz-back').addEventListener('click', () => {
