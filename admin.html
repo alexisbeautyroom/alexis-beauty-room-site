@@ -16,9 +16,13 @@
     --green:#4B6E4F; --green-bg:#E7EFE7; --red:#A6493A; --red-bg:#F5E6E3;
   }
   *{box-sizing:border-box;}
+  html, body{ overflow-x:hidden; max-width:100%; }
   body{
     margin:0; background:var(--cream); color:var(--ink);
     font-family:'Work Sans', sans-serif; padding:40px 24px;
+  }
+  @media (max-width:600px){
+    body{ padding:20px 14px; }
   }
   h1,h2,h3{ font-family:'Fraunces', serif; font-weight:500; margin:0; }
   .wrap{ max-width:1020px; margin:0 auto; }
@@ -190,6 +194,31 @@
   }
 
   /* ===== Schedule tab v2: modals, tags, notes ===== */
+
+  /* The page's general ".custom-svc-row" mobile rule (stacking it into a
+     column, full-width text input) makes sense for the wide Log Payment
+     section, but inside a narrow modal it turns one row into three. Force
+     it back to a compact, wrapping single row specifically inside modals,
+     on any screen size. */
+  .modal .custom-svc-row{
+    display:flex !important; flex-direction:row !important; flex-wrap:wrap;
+    align-items:center; gap:6px; width:100%;
+  }
+  .modal .custom-svc-row input[type="text"]{ width:auto !important; flex:1 1 110px; min-width:90px; margin-bottom:0 !important; }
+  .modal .custom-svc-row input[type="number"]{ width:70px !important; flex:0 0 70px; }
+
+  /* A short, mutually-exclusive radio list (Cancel/No-show's Reason and
+     Outcome pickers) is a different shape than the long, horizontally
+     wrapping multi-service checklist — it gets its own simple class
+     instead of fighting .svc-checkbox-group's max-height/overflow/nowrap,
+     which were tuned for that other case and caused the options to need
+     inner scrolling to read on narrow screens. */
+  .option-list{ display:flex; flex-direction:column; gap:10px; width:100%; }
+  .option-list label{
+    display:flex; align-items:center; gap:8px; width:100%;
+    font-size:13.5px; white-space:normal; cursor:pointer; color:var(--ink);
+  }
+
   .appt-row{ display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; padding:14px 0; border-bottom:1px solid var(--line); }
   .appt-row:last-child{ border-bottom:none; }
   .appt-left .name{ font-family:'Fraunces',serif; font-size:15px; }
@@ -942,8 +971,13 @@
     const start = new Date(b.start);
     const dateStr = start.toISOString().slice(0,10);
     const timeStr = start.toTimeString().slice(0,5);
-    const serviceName = SLUG_TO_SERVICE[b.eventType] || b.title;
-    const isKnownService = SERVICES.some(s => s.name === serviceName);
+    const storedServiceName = SLUG_TO_SERVICE[b.eventType] || b.title;
+    // Appointments edited with multiple services get saved with a
+    // comma-joined name ("Gel Manicure, Soak Off") — split that back out
+    // so each one re-checks correctly when reopening Edit.
+    const existingNames = String(storedServiceName || '').split(',').map(s => s.trim()).filter(Boolean);
+    const knownExistingNames = existingNames.filter(n => SERVICES.some(s => s.name === n));
+    const customExistingName = existingNames.find(n => !SERVICES.some(s => s.name === n)) || '';
     const isCompleted = ['logged', 'cancelled', 'no_show'].includes(b.status);
     const nameParts = (b.attendeeName || '').split(' ');
 
@@ -962,16 +996,17 @@
       <div class="field"><label>Time</label><input type="time" id="ed-time" value="${timeStr}"></div>
 
       <div class="field">
-        <label>Service</label>
+        <label>Service(s)</label>
         <div class="svc-checkbox-group" id="ed-svc-group">
-          ${SERVICES.map(s => `<label><input type="radio" name="ed-svc" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${s.name === serviceName ? 'checked' : ''} onchange="edUpdatePrice()"> ${s.name} — $${s.price}</label>`).join('')}
+          ${SERVICES.map(s => `<label><input type="checkbox" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${knownExistingNames.includes(s.name) ? 'checked' : ''} onchange="edUpdateAmount()"> ${s.name} — $${s.price}</label>`).join('')}
           <label class="custom-svc-row">
-            <input type="radio" name="ed-svc" id="ed-custom-check" value="__custom__" ${!isKnownService ? 'checked' : ''} onchange="edToggleCustom()">
+            <input type="checkbox" id="ed-custom-check" ${customExistingName ? 'checked' : ''} onchange="edToggleCustom()">
             <span>Other:</span>
-            <input type="text" id="ed-custom-title" placeholder="Custom service" value="${!isKnownService ? escapeAttr(serviceName) : ''}" ${isKnownService ? 'disabled' : ''} oninput="edUpdatePrice()">
-            <input type="number" id="ed-custom-price" placeholder="$0.00" step="0.01" value="${!isKnownService ? (b.totalPrice||'') : ''}" ${isKnownService ? 'disabled' : ''} oninput="edUpdatePrice()">
+            <input type="text" id="ed-custom-title" placeholder="Custom service" value="${escapeAttr(customExistingName)}" ${customExistingName ? '' : 'disabled'} oninput="edUpdateAmount()">
+            <input type="number" id="ed-custom-price" placeholder="$0.00" step="0.01" value="${customExistingName ? (b.totalPrice||'') : ''}" ${customExistingName ? '' : 'disabled'} oninput="edUpdateAmount()">
           </label>
         </div>
+        <div class="method-note">Pick as many services as apply to this appointment — the price below updates automatically, and you can still adjust it by hand.</div>
       </div>
 
       <div class="field"><label>Price</label><input type="number" id="ed-price" step="0.01" value="${(b.totalPrice||0).toFixed(2)}"></div>
@@ -988,16 +1023,15 @@
     const checked = document.getElementById('ed-custom-check').checked;
     document.getElementById('ed-custom-title').disabled = !checked;
     document.getElementById('ed-custom-price').disabled = !checked;
-    edUpdatePrice();
+    edUpdateAmount();
   }
-  function edUpdatePrice(){
-    const checked = document.querySelector('#ed-svc-group input[name="ed-svc"]:checked');
-    if (!checked) return;
-    if (checked.id === 'ed-custom-check'){
-      document.getElementById('ed-price').value = parseFloat(document.getElementById('ed-custom-price').value || 0).toFixed(2);
-    } else {
-      document.getElementById('ed-price').value = parseFloat(checked.dataset.price).toFixed(2);
+  function edUpdateAmount(){
+    const checked = document.querySelectorAll('#ed-svc-group input[type="checkbox"]:checked:not(#ed-custom-check)');
+    let total = Array.from(checked).reduce((s,cb) => s + parseFloat(cb.dataset.price||0), 0);
+    if (document.getElementById('ed-custom-check').checked){
+      total += parseFloat(document.getElementById('ed-custom-price').value) || 0;
     }
+    if (total > 0) document.getElementById('ed-price').value = total.toFixed(2);
   }
   async function edSubmit(uid){
     const b = findBooking(uid);
@@ -1008,17 +1042,19 @@
     const timeStr = document.getElementById('ed-time').value;
     const notes = document.getElementById('ed-notes').value.trim();
 
-    const checked = document.querySelector('#ed-svc-group input[name="ed-svc"]:checked');
-    let serviceName, serviceSlug, services;
-    if (checked.id === 'ed-custom-check'){
-      serviceName = document.getElementById('ed-custom-title').value.trim();
-      if (!serviceName){ showToast('Enter a title for the custom service.', true); return; }
-      serviceSlug = slugify(serviceName);
-    } else {
-      serviceName = checked.value;
-      serviceSlug = checked.dataset.slug;
+    const checkedBoxes = document.querySelectorAll('#ed-svc-group input[type="checkbox"]:checked:not(#ed-custom-check)');
+    const names = Array.from(checkedBoxes).map(cb => cb.value);
+    const slugs = Array.from(checkedBoxes).map(cb => cb.dataset.slug);
+    if (document.getElementById('ed-custom-check').checked){
+      const title = document.getElementById('ed-custom-title').value.trim();
+      if (!title){ showToast('Enter a title for the custom service.', true); return; }
+      names.push(title);
+      slugs.push(slugify(title));
     }
-    services = [serviceName];
+    if (names.length === 0){ showToast('Pick at least one service.', true); return; }
+    const serviceName = names.join(', ');
+    const serviceSlug = slugs.join(',');
+    const services = names;
     const newPrice = parseFloat(document.getElementById('ed-price').value);
 
     const isCompleted = ['logged', 'cancelled', 'no_show'].includes(b.status);
@@ -1064,9 +1100,9 @@
 
       <div class="field">
         <label>Reason</label>
-        <div class="svc-checkbox-group" style="flex-direction:column; align-items:flex-start; max-height:none;">
-          <label style="width:100%;"><input type="radio" name="cns-reason" value="cancelled" checked onchange="cnsReasonChanged()"> Client cancelled</label>
-          <label style="width:100%;"><input type="radio" name="cns-reason" value="no_show" onchange="cnsReasonChanged()"> No-show</label>
+        <div class="option-list">
+          <label><input type="radio" name="cns-reason" value="cancelled" checked onchange="cnsReasonChanged()"> Client cancelled</label>
+          <label><input type="radio" name="cns-reason" value="no_show" onchange="cnsReasonChanged()"> No-show</label>
         </div>
       </div>
 
@@ -1076,9 +1112,9 @@
 
       <div class="field">
         <label>Outcome</label>
-        <div class="svc-checkbox-group" style="flex-direction:column; align-items:flex-start; max-height:none;">
-          <label style="width:100%;"><input type="radio" name="cns-mode" value="apply_fee" ${withinPolicyWindow ? 'checked' : ''} onchange="cnsModeChanged()"> Keep $${collected.toFixed(2)} (fee)</label>
-          <label style="width:100%;"><input type="radio" name="cns-mode" value="refund" ${!withinPolicyWindow ? 'checked' : ''} onchange="cnsModeChanged()"> Refund $${collected.toFixed(2)}</label>
+        <div class="option-list">
+          <label><input type="radio" name="cns-mode" value="apply_fee" ${withinPolicyWindow ? 'checked' : ''} onchange="cnsModeChanged()"> Keep $${collected.toFixed(2)} (fee)</label>
+          <label><input type="radio" name="cns-mode" value="refund" ${!withinPolicyWindow ? 'checked' : ''} onchange="cnsModeChanged()"> Refund $${collected.toFixed(2)}</label>
         </div>
       </div>
 
