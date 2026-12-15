@@ -1935,7 +1935,11 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to complete payment');
-      showToast(mode === 'refund' ? `Refunded $${amount.toFixed(2)}.` : `Payment of $${amount.toFixed(2)} completed.`);
+      if (mode === 'refund' && data.refundShortfall > 0){
+        showToast(`Refunded $${(amount - data.refundShortfall).toFixed(2)} to the card — the remaining $${data.refundShortfall.toFixed(2)} was collected through a separate charge and needs to be settled manually.`, true);
+      } else {
+        showToast(mode === 'refund' ? `Refunded $${amount.toFixed(2)}.` : `Payment of $${amount.toFixed(2)} completed.`);
+      }
       closeModal();
       await loadSchedule();
     } catch (err){
@@ -2143,7 +2147,11 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save changes');
-      showToast('Appointment updated.');
+      if (data.chargeResult && data.chargeResult.shortfall > 0){
+        showToast(`Appointment updated. Refunded $${data.chargeResult.amount.toFixed(2)} to the card — the remaining $${data.chargeResult.shortfall.toFixed(2)} was collected through a separate charge and needs to be settled manually.`, true);
+      } else {
+        showToast('Appointment updated.');
+      }
       closeModal();
       await loadSchedule();
     } catch (err){
@@ -2447,7 +2455,12 @@
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save this outcome');
-      showToast(reason === 'cancelled' ? 'Marked as cancelled.' : 'Marked as no-show.');
+      const baseLabel = reason === 'cancelled' ? 'Marked as cancelled.' : 'Marked as no-show.';
+      if (data.shortfall > 0){
+        showToast(`${baseLabel} Refunded $${(data.refunded||0).toFixed(2)} to the card — the remaining $${data.shortfall.toFixed(2)} was collected through a separate charge and needs to be settled manually.`, true);
+      } else {
+        showToast(baseLabel);
+      }
       closeModal();
       await loadSchedule();
     } catch (err){
