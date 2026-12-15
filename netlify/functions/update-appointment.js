@@ -93,7 +93,17 @@ exports.handler = async (event) => {
     if (firstName !== undefined) updateFields.client_first_name = firstName;
     if (lastName !== undefined) updateFields.client_last_name = lastName;
     if (email !== undefined) updateFields.client_email = email;
-    if (startTime !== undefined) updateFields.start_time = startTime;
+    if (startTime !== undefined) {
+      updateFields.start_time = startTime;
+      // Moving an appointment to a new date/time must carry its original
+      // duration with it — leaving end_time untouched here would anchor it
+      // to the OLD date, which ends up before the new start_time and trips
+      // Postgres's range check ("range lower bound must be less than or
+      // equal to range upper bound") the moment the date actually changes.
+      const oldDurationMs = new Date(appt.end_time).getTime() - new Date(appt.start_time).getTime();
+      const safeDurationMs = (Number.isFinite(oldDurationMs) && oldDurationMs > 0) ? oldDurationMs : 60 * 60000;
+      updateFields.end_time = new Date(new Date(startTime).getTime() + safeDurationMs).toISOString();
+    }
     if (serviceSlug !== undefined) updateFields.service_slug = serviceSlug;
     if (serviceName !== undefined) updateFields.service_name = serviceName;
     if (notes !== undefined) updateFields.notes = notes;
