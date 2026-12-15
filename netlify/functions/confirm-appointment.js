@@ -3,7 +3,7 @@ const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 
 exports.handler = async (event) => {
   try {
-    const { appointmentId, paymentIntentId } = JSON.parse(event.body);
+    const { appointmentId, paymentIntentId, customerId } = JSON.parse(event.body);
     if (!appointmentId) {
       return { statusCode: 400, body: JSON.stringify({ error: 'Missing appointmentId' }) };
     }
@@ -13,11 +13,13 @@ exports.handler = async (event) => {
     // we return 410 so the client knows to re-book instead of assuming
     // it worked.
     //
-    // Also stores the deposit's PaymentIntent id on the row (when passed)
-    // so a later refund from the Schedule tab can target that exact charge
-    // instead of guessing which of the customer's Stripe charges it was.
+    // Also stores the deposit's PaymentIntent id and Stripe customer id on
+    // the row (when passed) so the admin Schedule tab can later look up the
+    // client's saved card (via customerId) and refund the exact original
+    // charge if needed (via paymentIntentId) — rather than guessing.
     const patchBody = { status: 'confirmed', expires_at: null };
     if (paymentIntentId) patchBody.stripe_payment_intent_id = paymentIntentId;
+    if (customerId) patchBody.stripe_customer_id = customerId;
 
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&status=eq.pending`,
