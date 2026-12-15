@@ -505,13 +505,7 @@
         <div>
           <label>Service(s) — select one or more</label>
           <div class="svc-checkbox-group" id="svc-checkbox-group">
-            <label><input type="checkbox" value="Gel Manicure" data-price="60" onchange="updateAutoAmount()"> Gel Manicure — $60</label>
-            <label><input type="checkbox" value="Structured Manicure" data-price="85" onchange="updateAutoAmount()"> Structured Manicure — $85</label>
-            <label><input type="checkbox" value="Short Acrylic Full Set" data-price="65" onchange="updateAutoAmount()"> Short Acrylic Full Set — $65</label>
-            <label><input type="checkbox" value="Short Gel-X Full Set" data-price="75" onchange="updateAutoAmount()"> Short Gel-X Full Set — $75</label>
-            <label><input type="checkbox" value="Gel Pedicure" data-price="80" onchange="updateAutoAmount()"> Gel Pedicure — $80</label>
-            <label><input type="checkbox" value="Structured Pedicure" data-price="120" onchange="updateAutoAmount()"> Structured Pedicure — $120</label>
-            <label><input type="checkbox" value="Soak Off" data-price="20" onchange="updateAutoAmount()"> Soak Off — $20</label>
+            <div id="svc-checkbox-list"></div>
             <label class="custom-svc-row">
               <input type="checkbox" id="custom-svc-check" onchange="toggleCustomService()">
               <span>Other:</span>
@@ -907,11 +901,26 @@
       SERVICES = all.map(s => ({ slug: s.slug, name: s.name, price: s.price }));
       SLUG_TO_SERVICE = {};
       all.forEach(s => { SLUG_TO_SERVICE[s.slug] = s.name; });
+      renderLogPaymentServiceCheckboxes();
     } catch (err){
       // Non-fatal — the checklists will just show empty until a refresh;
       // the Schedule list itself (which doesn't need this) still works.
       console.error('Could not load service catalog:', err.message);
     }
+  }
+
+  // The Dashboard's "Log a payment" panel used to have its service
+  // checkboxes hard-coded directly into the page's static HTML — meaning
+  // adding, renaming, or removing a service in the Services tab never
+  // touched it at all, unlike Complete Payment/Edit/Add Appointment, which
+  // all already rebuild their lists fresh from SERVICES every time they
+  // open. This brings it in line with those, re-rendered every time
+  // loadServiceCatalog() runs (on unlock, and right after a Services save).
+  function renderLogPaymentServiceCheckboxes(){
+    const list = document.getElementById('svc-checkbox-list');
+    if (!list) return;
+    const previouslyChecked = new Set(Array.from(list.querySelectorAll('input[type="checkbox"]:checked')).map(cb => cb.value));
+    list.innerHTML = SERVICES.map(s => `<label><input type="checkbox" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${previouslyChecked.has(s.name) ? 'checked' : ''} onchange="updateAutoAmount()"> ${s.name} — $${s.price}</label>`).join('');
   }
 
   function slugify(title){
