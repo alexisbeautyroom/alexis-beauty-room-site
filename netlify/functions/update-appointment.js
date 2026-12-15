@@ -64,7 +64,7 @@ exports.handler = async (event) => {
 
   try {
     const body = JSON.parse(event.body || '{}');
-    const { appointmentId, firstName, lastName, email, startTime, serviceSlug, serviceName, newPrice, notes, services } = body;
+    const { appointmentId, firstName, lastName, email, startTime, serviceSlug, serviceName, newPrice, notes, services, idempotencyKey } = body;
     if (!appointmentId) {
       return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing appointmentId' }) };
     }
@@ -129,9 +129,16 @@ exports.handler = async (event) => {
               'metadata[source]': 'admin_action',
               'metadata[appointment_id]': appointmentId
             });
+            // This correction can legitimately happen more than once on the
+            // same appointment over time, so (unlike the other functions)
+            // we can't use a key based on appointmentId alone — that would
+            // wrongly block a real second correction. The admin page
+            // generates a fresh key per button click and sends it through,
+            // so only an actual retry of THIS specific click reuses it.
+            const chargeIdemKey = idempotencyKey ? `edit-charge-${idempotencyKey}` : `edit-charge-${appointmentId}-${Date.now()}`;
             const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
               method: 'POST',
-              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
+              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': chargeIdemKey },
               body: piParams.toString()
             });
             const piData = await piRes.json();
@@ -146,9 +153,10 @@ exports.handler = async (event) => {
               'metadata[source]': 'admin_action',
               'metadata[appointment_id]': appointmentId
             });
+            const refundIdemKey = idempotencyKey ? `edit-refund-${idempotencyKey}` : `edit-refund-${appointmentId}-${Date.now()}`;
             const refundRes = await fetch('https://api.stripe.com/v1/refunds', {
               method: 'POST',
-              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
+              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': refundIdemKey },
               body: refundParams.toString()
             });
             const refundData = await refundRes.json();
