@@ -108,6 +108,8 @@ exports.handler = async (event) => {
     const collected = Math.round((Number(appt.deposit_amount || 0) + loggedSum) * 100) / 100;
 
     let moneyMoved = false; // once true, a failure must NOT revert the claim above
+    let actualRefunded = collected;
+    let shortfall = 0;
 
     try {
 
@@ -116,9 +118,31 @@ exports.handler = async (event) => {
         if (!STRIPE_SECRET_KEY) throw new Error('Server is missing STRIPE_SECRET_KEY');
         if (!appt.stripe_payment_intent_id) throw new Error("This appointment has no stored deposit charge to refund — refund it directly in Stripe, then mark this cancelled/no-show manually.");
 
+        // appt.stripe_payment_intent_id is always the ORIGINAL deposit
+        // charge. If "collected" includes money from a SEPARATE charge too
+        // (a real card charge via Complete Payment, or an earlier Edit
+        // correction), that extra amount isn't sitting on this charge at
+        // all — asking Stripe to refund more than this one charge actually
+        // holds gets rejected outright. Check what it can actually give
+        // back first, so a shortfall refunds as far as it can go with a
+        // clear message, instead of failing the whole cancellation.
+        const piCheckRes = await fetch(`https://api.stripe.com/v1/payment_intents/${appt.stripe_payment_intent_id}?expand[]=latest_charge`, {
+          headers: { Authorization: stripeAuth }
+        });
+        const piCheckData = await piCheckRes.json();
+        if (!piCheckRes.ok) throw new Error((piCheckData.error && piCheckData.error.message) || "Couldn't verify the original charge before refunding.");
+        const latestCharge = piCheckData.latest_charge;
+        const refundableCents = latestCharge ? Math.max(0, (latestCharge.amount || 0) - (latestCharge.amount_refunded || 0)) : 0;
+        const desiredCents = Math.round(collected * 100);
+
+        if (refundableCents <= 0) {
+          throw new Error(`This client's original deposit charge has already been fully refunded — the $${collected.toFixed(2)} needs to be settled manually (it was collected through a separate charge).`);
+        }
+
+        const actualRefundCents = Math.min(desiredCents, refundableCents);
         const refundParams = new URLSearchParams({
           payment_intent: appt.stripe_payment_intent_id,
-          amount: String(Math.round(collected * 100)),
+          amount: String(actualRefundCents),
           'metadata[source]': 'admin_action',
           'metadata[appointment_id]': appointmentId
         });
@@ -136,6 +160,8 @@ exports.handler = async (event) => {
         });
         const refundData = await refundRes.json();
         if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
+        actualRefunded = actualRefundCents / 100;
+        shortfall = Math.round(desiredCents - actualRefundCents) / 100;
       }
       moneyMoved = true; // real card refund, or a cash/Zelle refund already handed over in person
 
@@ -148,7 +174,7 @@ exports.handler = async (event) => {
           first_name: appt.client_first_name,
           last_name: appt.client_last_name,
           services: [appt.service_name],
-          amount: -collected,
+          amount: -actualRefunded,
           method: loggedMethod,
           appointment_id: appointmentId
         })
@@ -158,7 +184,7 @@ exports.handler = async (event) => {
     // outcome === 'apply_fee': nothing to log — the deposit charge already
     // shows up on its own via stripe-transactions.js's live Stripe pull.
 
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true }) };
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, refunded: actualRefunded, shortfall }) };
 
     } catch (innerErr) {
       if (!moneyMoved) {
