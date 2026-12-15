@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Work+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://js.stripe.com/v3/"></script>
 <style>
   :root{
     --cream:#FBF6EE; --ivory:#F1E7D6; --ink:#2B241C; --ink-soft:#5B5044;
@@ -245,6 +246,76 @@
     .svc-edit-row .svc-row-btns{ order:5; margin-left:0; }
   }
 
+  /* ===== Availability tab ===== */
+  .weekly-row{
+    display:flex; align-items:flex-start; gap:12px; flex-wrap:wrap;
+    padding:12px 0; border-bottom:1px solid var(--line);
+  }
+  .weekly-row:last-child{ border-bottom:none; }
+  .weekly-row .weekly-day-label{ flex:0 0 80px; font-weight:600; font-size:13.5px; padding-top:8px; }
+  .weekly-row .weekly-blocks-col{ flex:1 1 300px; display:flex; flex-direction:column; gap:8px; }
+  .weekly-row.closed .weekly-blocks-col{ opacity:0.55; }
+  .block-line{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .block-line .weekly-time-input{ width:100px; flex:0 0 100px; margin-bottom:0 !important; padding:8px 10px; font-size:13.5px; }
+  .block-line .weekly-time-sep{ color:var(--ink-soft); font-size:12px; flex:0 0 auto; }
+  .block-line .block-remove-btn{
+    width:26px; height:26px; flex:0 0 auto; border:1px solid var(--line); background:var(--white);
+    cursor:pointer; font-size:13px; line-height:1; color:var(--red);
+  }
+  .block-line .block-remove-btn:hover{ background:var(--red-bg); }
+  .block-add-btn{
+    align-self:flex-start; background:none; border:1px dashed var(--line); color:var(--ink-soft);
+    font-size:12px; padding:6px 12px; cursor:pointer; margin-top:2px;
+  }
+  .block-add-btn:hover{ border-color:var(--gold); color:var(--gold-deep); }
+  .weekly-day-closed-label{ font-size:13px; color:var(--ink-soft); padding-top:8px; }
+  @media (max-width:600px){
+    .weekly-row{ gap:8px; }
+    .weekly-row .weekly-day-label{ flex:1 1 100%; padding-top:0; }
+  }
+
+  .avail-cal-wrap{ max-width:420px; }
+  .cal-modal-head{ display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:16px; flex-wrap:wrap; }
+  .cal-modal-head-nav{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .cal-month-select, .cal-year-select{
+    font-family:'Fraunces',serif; font-size:15px; border:1px solid var(--line); background:var(--cream);
+    padding:6px 8px; color:var(--ink); cursor:pointer;
+  }
+  .cal-nav{ background:none; border:1px solid var(--line); width:30px; height:30px; cursor:pointer; color:var(--ink); font-size:14px; flex:0 0 auto; }
+  .cal-nav:hover{ border-color:var(--gold); }
+  .cal-nav:disabled{ opacity:0.3; cursor:not-allowed; }
+  .cal-dow-row{ display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:11px; color:var(--ink-soft); margin-bottom:6px; }
+  .cal-modal-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
+  .cal-day{
+    aspect-ratio:1; display:flex; align-items:center; justify-content:center;
+    border:1px solid var(--line); font-size:13px; cursor:pointer; color:var(--ink); position:relative;
+  }
+  .cal-day.empty{ visibility:hidden; }
+  .cal-day.past{ color:var(--line); cursor:default; pointer-events:none; }
+  .cal-day:not(.past):hover{ border-color:var(--gold); }
+  .cal-day.blocked{ background:var(--red-bg); color:var(--red); border-color:var(--red); }
+  .cal-day.partial-blocked{ background:var(--ivory); color:var(--gold-deep); border-color:var(--gold); }
+  .cal-day.partial-blocked::after{
+    content:''; position:absolute; bottom:3px; left:50%; transform:translateX(-50%);
+    width:4px; height:4px; border-radius:50%; background:var(--gold-deep);
+  }
+
+  .block-mode-toggle{ display:flex; gap:8px; margin-bottom:16px; }
+  .block-mode-toggle button{
+    flex:1 1 0; padding:9px 10px; font-size:12.5px; border:1px solid var(--line); background:var(--cream);
+    color:var(--ink-soft); cursor:pointer;
+  }
+  .block-mode-toggle button.active{ background:var(--gold); border-color:var(--gold); color:var(--white); }
+
+  .pause-toggle-row{ display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; }
+  .pause-toggle-row input{ width:18px; height:18px; margin:0; }
+
+  .conflict-row{ display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; padding:12px 0; border-bottom:1px solid var(--line); }
+  .conflict-row:last-child{ border-bottom:none; }
+  .conflict-row .name{ font-family:'Fraunces',serif; font-size:14.5px; }
+  .conflict-row .meta{ font-size:12.5px; color:var(--ink-soft); margin-top:3px; }
+  .conflict-row .reason{ font-size:12px; color:var(--red); margin-top:3px; }
+
   .appt-row{ display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; padding:14px 0; border-bottom:1px solid var(--line); }
   .appt-row:last-child{ border-bottom:none; }
   .appt-left .name{ font-family:'Fraunces',serif; font-size:15px; }
@@ -281,6 +352,13 @@
     width:100%; padding:10px 12px; border:1px solid var(--line); background:var(--cream);
     font-family:'Work Sans',sans-serif; font-size:13.5px; color:var(--ink);
   }
+  .card-element-box{
+    padding:12px; border:1px solid var(--line); background:var(--cream);
+  }
+  .card-save-toggle{ display:flex; align-items:center; gap:10px; font-size:14px; cursor:pointer; margin-bottom:12px; }
+  .card-save-toggle input{ width:18px; height:18px; margin:0; }
+  .card-save-note{ font-size:12px; color:var(--ink-soft); margin-top:8px; }
+  .card-save-error{ font-size:12.5px; color:var(--red); margin-top:8px; }
   /* Higher specificity than ".field label" so it actually wins — without
      this, the generic uppercase/block field-label style leaks into every
      checkbox/radio option nested inside a .field, breaking alignment. */
@@ -556,7 +634,9 @@
     <div class="dash-header">
       <h1>Schedule</h1>
       <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-solid" onclick="openAddAppointment()">+ Add Appointment</button>
         <button class="btn" onclick="openServicesTab('schedule')">Services</button>
+        <button class="btn" onclick="openAvailabilityTab()">Availability</button>
         <button class="btn" onclick="closeSchedule()">Earnings</button>
       </div>
     </div>
@@ -611,6 +691,90 @@
       <button class="btn btn-solid" type="button" id="svc-save-btn" onclick="svcSaveAll()">Save Changes</button>
     </div>
   </div>
+
+  <div id="availability-view" style="display:none;">
+    <div class="dash-header">
+      <h1>Availability</h1>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn" onclick="closeAvailabilityTab()">Back to Schedule</button>
+      </div>
+    </div>
+
+    <!-- 0. Appointments that need attention -->
+    <div class="panel" id="conflicts-panel" style="display:none;">
+      <div class="section-label first">Appointments That Need Attention</div>
+      <p style="font-size:13px; color:var(--ink-soft); margin:4px 0 16px;">
+        These existing appointments no longer fit your current weekly schedule or temporary blocks. Nothing has been
+        changed or cancelled automatically — open each one to reschedule, adjust, or cancel it.
+      </p>
+      <p id="conflicts-status" style="font-size:13px; color:var(--ink-soft); margin-bottom:10px;"></p>
+      <div id="conflicts-list"></div>
+    </div>
+
+    <!-- 1. Weekly recurring schedule -->
+    <div class="panel">
+      <div class="section-label first">Weekly Schedule</div>
+      <p style="font-size:13px; color:var(--ink-soft); margin:4px 0 16px;">
+        Your regular week, Sunday through Saturday. Add as many open blocks to a day as you need — e.g. Sunday
+        8am&ndash;12pm <em>and</em> 2pm&ndash;6pm. This controls both the hours shown on the website and which
+        days/times actually show up as bookable. Changes apply right away.
+      </p>
+      <p id="weekly-status" style="font-size:13px; color:var(--ink-soft); margin-bottom:10px;"></p>
+      <div id="weekly-rows"></div>
+      <button class="btn btn-solid" type="button" id="weekly-save-btn" onclick="weeklySaveAll()" style="margin-top:14px;">Save Weekly Schedule</button>
+    </div>
+
+    <!-- 2. Temporary blocks (vacation, one-off closures, or a few hours) -->
+    <div class="panel">
+      <div class="section-label first">Temporary Blocks</div>
+      <p style="font-size:13px; color:var(--ink-soft); margin:4px 0 16px;">
+        Block off vacation, holidays, or just a few hours on a specific day (like a doctor's appointment) — on top of
+        your weekly schedule above. Doesn't touch any appointments already on the books. Click a day below to block,
+        edit, or unblock it.
+      </p>
+      <p id="blocked-status" style="font-size:13px; color:var(--ink-soft); margin-bottom:10px;"></p>
+
+      <div class="avail-cal-wrap">
+        <div class="cal-modal-head">
+          <div class="cal-modal-head-nav">
+            <button type="button" class="cal-nav" id="avail-cal-prev">&#8592;</button>
+            <select class="cal-month-select" id="avail-cal-month-select"></select>
+            <select class="cal-year-select" id="avail-cal-year-select"></select>
+            <button type="button" class="cal-nav" id="avail-cal-next">&#8594;</button>
+          </div>
+        </div>
+        <div class="cal-dow-row">
+          <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+        </div>
+        <div class="cal-modal-grid" id="avail-cal-grid"></div>
+      </div>
+
+      <button class="btn" type="button" onclick="openBlockRangeModal()" style="margin-top:16px;">+ Block a Range of Days</button>
+
+      <div class="section-label" style="margin-top:22px;">Blocked Dates</div>
+      <div id="blocked-list" style="margin-top:8px;"></div>
+    </div>
+
+    <!-- 3. Emergency pause switch -->
+    <div class="panel">
+      <div class="section-label first">Pause All Online Booking</div>
+      <p style="font-size:13px; color:var(--ink-soft); margin:4px 0 16px;">
+        For emergencies — if something's wrong with payments or the site and you need to stop new bookings while it
+        gets fixed. This does <strong>not</strong> affect appointments already booked, and you can still use
+        <strong>+ Add Appointment</strong> yourself while paused.
+      </p>
+      <label class="pause-toggle-row">
+        <input type="checkbox" id="pause-toggle">
+        <span id="pause-toggle-label">Online booking is currently <strong>open</strong></span>
+      </label>
+      <div class="field" style="margin-top:12px; max-width:480px;">
+        <label>Message shown to clients while paused (optional)</label>
+        <input type="text" id="pause-message" placeholder="e.g. We're temporarily not accepting online bookings — please call or text us.">
+      </div>
+      <p id="pause-status" style="font-size:13px; color:var(--ink-soft); margin:10px 0;"></p>
+      <button class="btn btn-solid" type="button" id="pause-save-btn" onclick="pauseSaveSettings()">Save</button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-backdrop" id="modal-backdrop" hidden>
@@ -622,6 +786,42 @@
   const MONTH_NAMES = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   const DOW_NAMES = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   let quickChart, yoyChart, mixChart, serviceChart, countRevChart, topClientsChart, avgTxChart, dowChart;
+
+  // ===== Chicago wall-clock helpers (mirrors the same logic the serverless
+  // functions use, e.g. get-availability.js's chicagoWallTimeToUtc) =====
+  // Appointment date/time fields throughout this page are always meant to
+  // represent America/Chicago wall-clock time, regardless of what timezone
+  // the admin's own device happens to be set to (she could be checking this
+  // from a phone while traveling). Decomposing a stored UTC instant with
+  // plain toISOString()/toTimeString() mixes UTC-date with device-local-time
+  // and silently shifts the appointment by a day when the two don't line up
+  // (anything in the evening, Chicago time) — these helpers avoid that by
+  // always going through America/Chicago explicitly in both directions.
+  function toChicagoDateTimeParts(utcDate){
+    const dtf = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false
+    });
+    const parts = dtf.formatToParts(utcDate);
+    const get = t => parts.find(p => p.type === t).value;
+    const hh = parseInt(get('hour'), 10) % 24; // Intl can report hour "24" for midnight
+    return { dateStr: `${get('year')}-${get('month')}-${get('day')}`, timeStr: `${String(hh).padStart(2,'0')}:${get('minute')}` };
+  }
+  function chicagoOffsetMinutes(utcDate){
+    const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'shortOffset' });
+    const tzPart = dtf.formatToParts(utcDate).find(p => p.type === 'timeZoneName').value; // e.g. "GMT-6"
+    const match = tzPart.match(/GMT([+-]\d+)/);
+    return (match ? parseInt(match[1], 10) : -6) * 60;
+  }
+  function chicagoWallTimeToUtc(dateStr, timeStr){
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [hh, mm] = timeStr.split(':').map(Number);
+    const guessUtc = new Date(Date.UTC(y, m - 1, d, hh + 6, mm));
+    const offsetMinutes = chicagoOffsetMinutes(guessUtc);
+    const utc = new Date(Date.UTC(y, m - 1, d, 0, 0));
+    utc.setUTCMinutes(hh * 60 + mm - offsetMinutes);
+    return utc;
+  }
 
   let records = [];
   let ADMIN_PW = "";
@@ -855,6 +1055,586 @@
     } finally {
       btn.disabled = false;
       btn.textContent = 'Save Changes';
+    }
+  }
+
+  // ===== Availability tab =====
+  const DOW_FULL = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+
+  function formatTimeLabel(t){
+    if (typeof t !== 'string' || !t.includes(':')) return t || '';
+    const [h, m] = t.split(':').map(Number);
+    const period = h >= 12 ? 'pm' : 'am';
+    let h12 = h % 12; if (h12 === 0) h12 = 12;
+    return m === 0 ? `${h12}${period}` : `${h12}:${String(m).padStart(2,'0')}${period}`;
+  }
+  function formatTimeRangeLabel(start, end){
+    return `${formatTimeLabel(start)}–${formatTimeLabel(end)}`;
+  }
+  function addMinutesClamped(timeStr, mins){
+    const [h, m] = timeStr.split(':').map(Number);
+    const total = Math.min(h * 60 + m + mins, 23 * 60 + 59);
+    return `${String(Math.floor(total/60)).padStart(2,'0')}:${String(total%60).padStart(2,'0')}`;
+  }
+
+  async function openAvailabilityTab(){
+    document.getElementById('dashboard').style.display = 'none';
+    document.getElementById('schedule-view').style.display = 'none';
+    document.getElementById('availability-view').style.display = 'block';
+    availCalViewDate = new Date();
+    availCalViewDate.setDate(1);
+    await Promise.all([
+      loadWeeklyHours(),
+      loadBlockedDaysList(),
+      loadPauseSettings(),
+      loadConflicts()
+    ]);
+  }
+
+  function closeAvailabilityTab(){
+    document.getElementById('availability-view').style.display = 'none';
+    openSchedule();
+  }
+
+  // --- 0. Appointments that need attention (live-computed conflicts) ---
+  async function loadConflicts(){
+    const status = document.getElementById('conflicts-status');
+    status.textContent = 'Checking for conflicts…';
+    try {
+      const res = await fetch('/.netlify/functions/availability-conflicts', { headers: apiHeaders() });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to check for conflicts');
+      renderConflicts(data.conflicts || []);
+      status.textContent = '';
+    } catch (err){
+      document.getElementById('conflicts-panel').style.display = 'block';
+      status.textContent = "Couldn't check for conflicting appointments: " + err.message;
+    }
+  }
+
+  function renderConflicts(conflicts){
+    const panel = document.getElementById('conflicts-panel');
+    const list = document.getElementById('conflicts-list');
+    if (!conflicts.length){
+      panel.style.display = 'none';
+      list.innerHTML = '';
+      return;
+    }
+    panel.style.display = 'block';
+    list.innerHTML = conflicts.map(c => {
+      const start = new Date(c.startTime);
+      const dateStr = start.toISOString().slice(0,10);
+      const niceDate = start.toLocaleDateString('en-US', { weekday:'short', month:'short', day:'numeric', timeZone:'America/Chicago' });
+      const niceTime = start.toLocaleTimeString('en-US', { hour:'numeric', minute:'2-digit', timeZone:'America/Chicago' });
+      return `
+        <div class="conflict-row">
+          <div>
+            <div class="name">${escapeAttr(c.clientFirstName||'')} ${escapeAttr(c.clientLastName||'')} — ${escapeAttr(c.serviceName||'')}</div>
+            <div class="meta">${niceDate} at ${niceTime}</div>
+            <div class="reason">${escapeAttr(c.reason)}</div>
+          </div>
+          <button class="btn btn-solid" style="padding:6px 12px; font-size:11px;" onclick="goToConflict('${c.id}', '${dateStr}')">Open &amp; Edit</button>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function goToConflict(uid, dateStr){
+    document.getElementById('availability-view').style.display = 'none';
+    document.getElementById('schedule-view').style.display = 'block';
+    const center = new Date(dateStr + 'T12:00:00');
+    const from = new Date(center); from.setDate(from.getDate() - 2);
+    const to = new Date(center); to.setDate(to.getDate() + 2);
+    document.getElementById('sched-from').value = toDateStr(from);
+    document.getElementById('sched-to').value = toDateStr(to);
+    await loadSchedule();
+    openEdit(uid);
+  }
+
+  // --- 1. Weekly schedule (multiple open blocks per day) ---
+  let weeklyDraft = [];
+
+  async function loadWeeklyHours(){
+    const status = document.getElementById('weekly-status');
+    status.textContent = 'Loading…';
+    try {
+      const res = await fetch('/.netlify/functions/weekly-hours');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load weekly hours');
+      weeklyDraft = data
+        .map(r => ({ dow: r.dow, blocks: Array.isArray(r.blocks) ? r.blocks.map(b => ({ start: b.start, end: b.end })) : [] }))
+        .sort((a,b) => a.dow - b.dow);
+      status.textContent = '';
+      renderWeeklyRows();
+    } catch (err){
+      status.textContent = "Couldn't load weekly schedule: " + err.message;
+    }
+  }
+
+  function renderWeeklyRows(){
+    const container = document.getElementById('weekly-rows');
+    container.innerHTML = weeklyDraft.map((row, i) => {
+      const blocks = row.blocks || [];
+      const isOpen = blocks.length > 0;
+      return `
+        <div class="weekly-row ${isOpen ? '' : 'closed'}">
+          <span class="weekly-day-label">${DOW_FULL[row.dow]}</span>
+          <div class="weekly-blocks-col">
+            ${blocks.map((b, bi) => `
+              <div class="block-line">
+                <input class="weekly-time-input" type="time" value="${b.start || ''}" onchange="weeklyBlockField(${i}, ${bi}, 'start', this.value)">
+                <span class="weekly-time-sep">to</span>
+                <input class="weekly-time-input" type="time" value="${b.end || ''}" onchange="weeklyBlockField(${i}, ${bi}, 'end', this.value)">
+                <button type="button" class="block-remove-btn" title="Remove this block" onclick="weeklyRemoveBlock(${i}, ${bi})">&times;</button>
+              </div>
+            `).join('') || `<span class="weekly-day-closed-label">Closed</span>`}
+            <button type="button" class="block-add-btn" onclick="weeklyAddBlock(${i})">+ Add Block</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function weeklyAddBlock(i){
+    const blocks = weeklyDraft[i].blocks;
+    const last = blocks[blocks.length - 1];
+    blocks.push(last ? { start: last.end, end: addMinutesClamped(last.end, 120) } : { start: '08:00', end: '16:30' });
+    renderWeeklyRows();
+  }
+
+  function weeklyRemoveBlock(i, bi){
+    weeklyDraft[i].blocks.splice(bi, 1);
+    renderWeeklyRows();
+  }
+
+  function weeklyBlockField(i, bi, field, value){
+    weeklyDraft[i].blocks[bi][field] = value;
+  }
+
+  async function weeklySaveAll(){
+    const status = document.getElementById('weekly-status');
+    for (const row of weeklyDraft){
+      const blocks = row.blocks || [];
+      for (const b of blocks){
+        if (!b.start || !b.end || b.end <= b.start){
+          status.textContent = `${DOW_FULL[row.dow]} has a time block missing a valid start/end time.`;
+          return;
+        }
+      }
+      const sorted = [...blocks].sort((a,b) => a.start.localeCompare(b.start));
+      for (let k = 1; k < sorted.length; k++){
+        if (sorted[k].start < sorted[k-1].end){
+          status.textContent = `${DOW_FULL[row.dow]} has two time blocks that overlap — adjust them so they don't cross.`;
+          return;
+        }
+      }
+    }
+    const btn = document.getElementById('weekly-save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    status.textContent = '';
+    try {
+      const res = await fetch('/.netlify/functions/weekly-hours', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ hours: weeklyDraft.map(r => ({ dow: r.dow, blocks: r.blocks || [] })) })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save weekly schedule');
+      showToast('Weekly schedule saved — the website and booking page are already using it.');
+      loadConflicts();
+    } catch (err){
+      status.textContent = "Couldn't save: " + err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save Weekly Schedule';
+    }
+  }
+
+  // --- 2. Temporary blocks (calendar interface) ---
+  let blockedDays = [];
+  let availCalViewDate = new Date();
+
+  async function loadBlockedDaysList(){
+    const status = document.getElementById('blocked-status');
+    status.textContent = 'Loading…';
+    try {
+      const res = await fetch('/.netlify/functions/blocked-dates');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load blocked dates');
+      blockedDays = Array.isArray(data) ? data : [];
+      status.textContent = '';
+      renderBlockedList();
+      renderAvailCal();
+    } catch (err){
+      status.textContent = "Couldn't load blocked dates: " + err.message;
+    }
+  }
+
+  function renderBlockedList(){
+    const list = document.getElementById('blocked-list');
+    if (!blockedDays.length){
+      list.innerHTML = `<p style="font-size:13px; color:var(--ink-soft);">No days blocked right now.</p>`;
+      return;
+    }
+    list.innerHTML = blockedDays.map(row => {
+      const detail = row.fullDay === false
+        ? ((row.blocks||[]).map(b => formatTimeRangeLabel(b.start, b.end)).join(', ') || 'Partial block')
+        : 'Full day';
+      return `
+        <div class="svc-edit-row">
+          <span style="flex:0 0 110px; font-weight:600;">${row.date}</span>
+          <span style="flex:1 1 auto; color:var(--ink-soft);">${detail}${row.reason ? ' — ' + escapeAttr(row.reason) : ''}</span>
+          <div class="svc-row-btns">
+            <button type="button" class="danger" title="Unblock" onclick="blockedRemove('${row.id}')">&times;</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function populateCalSelects(){
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const monthSel = document.getElementById('avail-cal-month-select');
+    if (monthSel.options.length !== 12){
+      monthSel.innerHTML = monthNames.map((m,i) => `<option value="${i}">${m}</option>`).join('');
+    }
+    monthSel.value = String(availCalViewDate.getMonth());
+    monthSel.onchange = () => {
+      availCalViewDate.setMonth(parseInt(monthSel.value, 10));
+      renderAvailCal();
+    };
+
+    const yearSel = document.getElementById('avail-cal-year-select');
+    const thisYear = new Date().getFullYear();
+    const viewYear = availCalViewDate.getFullYear();
+    const minYear = Math.min(thisYear - 1, viewYear);
+    const maxYear = Math.max(thisYear + 4, viewYear);
+    const rangeKey = `${minYear}-${maxYear}`;
+    if (yearSel.dataset.rangeKey !== rangeKey){
+      const years = [];
+      for (let y = minYear; y <= maxYear; y++) years.push(y);
+      yearSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
+      yearSel.dataset.rangeKey = rangeKey;
+    }
+    yearSel.value = String(viewYear);
+    yearSel.onchange = () => {
+      availCalViewDate.setFullYear(parseInt(yearSel.value, 10));
+      renderAvailCal();
+    };
+  }
+
+  function renderAvailCal(){
+    populateCalSelects();
+    const grid = document.getElementById('avail-cal-grid');
+    grid.innerHTML = "";
+    const year = availCalViewDate.getFullYear(), month = availCalViewDate.getMonth();
+    const firstDow = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month+1, 0).getDate();
+    const today = new Date(); today.setHours(0,0,0,0);
+    const blockedByDate = new Map(blockedDays.map(b => [b.date, b]));
+
+    for (let i = 0; i < firstDow; i++){
+      const empty = document.createElement('div');
+      empty.className = "cal-day empty";
+      grid.appendChild(empty);
+    }
+    for (let day = 1; day <= daysInMonth; day++){
+      const d = new Date(year, month, day);
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+      const isPast = d < today;
+      const blockedRow = blockedByDate.get(dateStr);
+      const isFullDay = !!blockedRow && blockedRow.fullDay !== false;
+      const isPartial = !!blockedRow && !isFullDay;
+      const cell = document.createElement('div');
+      cell.className = "cal-day" + (isPast ? " past" : "") + (isFullDay ? " blocked" : "") + (isPartial ? " partial-blocked" : "");
+      cell.textContent = day;
+      if (isFullDay) cell.title = blockedRow.reason ? `Blocked all day — ${blockedRow.reason}. Click for options.` : "Blocked all day. Click for options.";
+      else if (isPartial) cell.title = "Some hours blocked. Click for options.";
+      else if (!isPast) cell.title = "Click to block this day.";
+      if (!isPast){
+        cell.addEventListener('click', () => openBlockDayModal(dateStr, blockedRow));
+      }
+      grid.appendChild(cell);
+    }
+  }
+
+  // --- Block-a-single-day modal: whole day, or specific hours ---
+  let bdBlocksDraft = [];
+  let bdMode = 'hours';
+
+  function openBlockDayModal(dateStr, existingRow){
+    const modal = document.getElementById('modal-content');
+    const isBlocked = !!existingRow;
+    const isFullDay = isBlocked && existingRow.fullDay !== false;
+
+    if (isFullDay){
+      modal.innerHTML = `
+        <h2>${dateStr}</h2>
+        <div class="sub">This whole day is blocked${existingRow.reason ? ' — ' + escapeAttr(existingRow.reason) : ''}.</div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" onclick="closeModal()">Close</button>
+          <button class="btn btn-danger" onclick="blockedRemove('${existingRow.id}')">Unblock This Day</button>
+        </div>
+      `;
+      document.getElementById('modal-backdrop').hidden = false;
+      return;
+    }
+
+    const existingBlocks = isBlocked ? (existingRow.blocks || []) : [];
+    bdMode = 'hours';
+    bdBlocksDraft = [{ start: '', end: '' }];
+
+    modal.innerHTML = `
+      <h2>${dateStr}</h2>
+      <div class="sub">${existingBlocks.length
+        ? "Some hours on this day are already blocked. Add more below, or block the whole day instead."
+        : "Block specific hours (like a doctor's appointment) or the whole day."}</div>
+
+      ${existingBlocks.length ? `
+        <div class="field">
+          <label>Already blocked today</label>
+          ${existingBlocks.map(b => `
+            <div class="block-line" style="margin-bottom:6px;">
+              <span style="flex:1 1 auto; font-size:13.5px;">${formatTimeRangeLabel(b.start, b.end)}</span>
+              <button type="button" class="block-remove-btn" title="Remove" onclick="blockPartialRemove('${existingRow.id}', '${b.start}', '${b.end}')">&times;</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+
+      <div class="block-mode-toggle">
+        <button type="button" id="mode-btn-hours" class="active" onclick="setBlockDayMode('hours')">Specific Hours</button>
+        <button type="button" id="mode-btn-fullday" onclick="setBlockDayMode('fullday')">Whole Day</button>
+      </div>
+
+      <div id="block-day-hours-form">
+        <div class="field"><label>Reason (optional)</label><input type="text" id="bd-reason" placeholder="e.g. Doctor's appointment"></div>
+        <div id="bd-blocks-editor"></div>
+        <button type="button" class="block-add-btn" onclick="bdAddBlock()">+ Add Time Block</button>
+      </div>
+
+      <div id="block-day-fullday-form" style="display:none;">
+        <div class="field"><label>Reason (optional)</label><input type="text" id="bd-fullday-reason" placeholder="e.g. Vacation"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-solid" id="bd-submit-btn" onclick="submitBlockDayModal('${dateStr}')">Block</button>
+      </div>
+    `;
+    renderBdBlocksEditor();
+    document.getElementById('modal-backdrop').hidden = false;
+  }
+
+  function renderBdBlocksEditor(){
+    document.getElementById('bd-blocks-editor').innerHTML = bdBlocksDraft.map((b, i) => `
+      <div class="block-line">
+        <input class="weekly-time-input" type="time" value="${b.start}" onchange="bdBlockField(${i}, 'start', this.value)">
+        <span class="weekly-time-sep">to</span>
+        <input class="weekly-time-input" type="time" value="${b.end}" onchange="bdBlockField(${i}, 'end', this.value)">
+        ${bdBlocksDraft.length > 1 ? `<button type="button" class="block-remove-btn" onclick="bdRemoveBlock(${i})">&times;</button>` : ''}
+      </div>
+    `).join('');
+  }
+  function bdAddBlock(){ bdBlocksDraft.push({ start: '', end: '' }); renderBdBlocksEditor(); }
+  function bdRemoveBlock(i){ bdBlocksDraft.splice(i, 1); renderBdBlocksEditor(); }
+  function bdBlockField(i, field, value){ bdBlocksDraft[i][field] = value; }
+
+  function setBlockDayMode(mode){
+    bdMode = mode;
+    document.getElementById('mode-btn-hours').classList.toggle('active', mode === 'hours');
+    document.getElementById('mode-btn-fullday').classList.toggle('active', mode === 'fullday');
+    document.getElementById('block-day-hours-form').style.display = mode === 'hours' ? '' : 'none';
+    document.getElementById('block-day-fullday-form').style.display = mode === 'fullday' ? '' : 'none';
+  }
+
+  async function submitBlockDayModal(dateStr){
+    const status = document.getElementById('blocked-status');
+    const btn = document.getElementById('bd-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      let res;
+      if (bdMode === 'fullday'){
+        const reason = document.getElementById('bd-fullday-reason').value.trim();
+        res = await fetch('/.netlify/functions/blocked-dates', {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ startDate: dateStr, endDate: dateStr, reason: reason || null })
+        });
+      } else {
+        const blocks = bdBlocksDraft.filter(b => b.start && b.end);
+        if (!blocks.length){
+          status.textContent = 'Add at least one time block, or switch to Whole Day.';
+          btn.disabled = false; btn.textContent = 'Block';
+          return;
+        }
+        if (blocks.some(b => b.end <= b.start)){
+          status.textContent = "Each block's end time has to be after its start time.";
+          btn.disabled = false; btn.textContent = 'Block';
+          return;
+        }
+        const reason = document.getElementById('bd-reason').value.trim();
+        res = await fetch('/.netlify/functions/blocked-dates', {
+          method: 'POST',
+          headers: apiHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ date: dateStr, blocks, reason: reason || null })
+        });
+      }
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to block');
+      showToast('Saved.');
+      closeModal();
+      await loadBlockedDaysList();
+      loadConflicts();
+    } catch (err){
+      status.textContent = "Couldn't save: " + err.message;
+      btn.disabled = false;
+      btn.textContent = 'Block';
+    }
+  }
+
+  async function blockPartialRemove(id, start, end){
+    try {
+      const res = await fetch('/.netlify/functions/blocked-dates', {
+        method: 'DELETE',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ id, removeBlock: { start, end } })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to remove block');
+      showToast('Block removed.');
+      closeModal();
+      await loadBlockedDaysList();
+      loadConflicts();
+    } catch (err){
+      showToast("Couldn't remove: " + err.message, true);
+    }
+  }
+
+  // --- Block-a-range modal (vacation-style, full days) ---
+  function openBlockRangeModal(){
+    const modal = document.getElementById('modal-content');
+    const today = toDateStr(new Date());
+    modal.innerHTML = `
+      <h2>Block a Range of Days</h2>
+      <div class="sub">Blocks every day in this range (inclusive) — good for vacation or multi-day closures.</div>
+      <div class="field"><label>Start date</label><input type="date" id="br-start" value="${today}"></div>
+      <div class="field"><label>End date</label><input type="date" id="br-end" value="${today}"></div>
+      <div class="field"><label>Reason (optional)</label><input type="text" id="br-reason" placeholder="e.g. Vacation"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-solid" id="br-submit-btn" onclick="submitBlockRangeModal()">Block Range</button>
+      </div>
+    `;
+    document.getElementById('modal-backdrop').hidden = false;
+  }
+
+  async function submitBlockRangeModal(){
+    const start = document.getElementById('br-start').value;
+    const end = document.getElementById('br-end').value;
+    const reason = document.getElementById('br-reason').value.trim();
+    const status = document.getElementById('blocked-status');
+    if (!start || !end){ status.textContent = 'Pick a start and end date.'; return; }
+    if (end < start){ status.textContent = 'End date must be on or after the start date.'; return; }
+    const btn = document.getElementById('br-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      const res = await fetch('/.netlify/functions/blocked-dates', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ startDate: start, endDate: end, reason: reason || null })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to block range');
+      showToast('Days blocked.');
+      closeModal();
+      await loadBlockedDaysList();
+      loadConflicts();
+    } catch (err){
+      status.textContent = "Couldn't save: " + err.message;
+      btn.disabled = false;
+      btn.textContent = 'Block Range';
+    }
+  }
+
+  async function blockedRemove(id, skipConfirm){
+    if (!skipConfirm && !confirm('Unblock this day entirely?')) return;
+    try {
+      const res = await fetch('/.netlify/functions/blocked-dates', {
+        method: 'DELETE',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ id })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to unblock');
+      showToast('Day unblocked.');
+      closeModal();
+      await loadBlockedDaysList();
+      loadConflicts();
+    } catch (err){
+      showToast("Couldn't unblock: " + err.message, true);
+    }
+  }
+
+  document.getElementById('avail-cal-prev').addEventListener('click', () => {
+    availCalViewDate.setMonth(availCalViewDate.getMonth() - 1);
+    renderAvailCal();
+  });
+  document.getElementById('avail-cal-next').addEventListener('click', () => {
+    availCalViewDate.setMonth(availCalViewDate.getMonth() + 1);
+    renderAvailCal();
+  });
+
+  // --- 3. Emergency pause switch ---
+  async function loadPauseSettings(){
+    const status = document.getElementById('pause-status');
+    status.textContent = 'Loading…';
+    try {
+      const res = await fetch('/.netlify/functions/site-settings');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load setting');
+      document.getElementById('pause-toggle').checked = !!data.bookingPaused;
+      document.getElementById('pause-message').value = data.message || '';
+      updatePauseToggleLabel();
+      status.textContent = '';
+    } catch (err){
+      status.textContent = "Couldn't load this setting: " + err.message;
+    }
+  }
+
+  function updatePauseToggleLabel(){
+    const checked = document.getElementById('pause-toggle').checked;
+    document.getElementById('pause-toggle-label').innerHTML = checked
+      ? 'Online booking is currently <strong style="color:var(--red);">paused</strong>'
+      : 'Online booking is currently <strong>open</strong>';
+  }
+  document.getElementById('pause-toggle').addEventListener('change', updatePauseToggleLabel);
+
+  async function pauseSaveSettings(){
+    const status = document.getElementById('pause-status');
+    const bookingPaused = document.getElementById('pause-toggle').checked;
+    const message = document.getElementById('pause-message').value;
+    const btn = document.getElementById('pause-save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    status.textContent = '';
+    try {
+      const res = await fetch('/.netlify/functions/site-settings', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ bookingPaused, message })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save setting');
+      showToast(bookingPaused ? 'Online booking is now paused.' : 'Online booking is open again.');
+    } catch (err){
+      status.textContent = "Couldn't save: " + err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save';
     }
   }
 
@@ -1145,8 +1925,7 @@
     const b = findBooking(uid);
     const modal = document.getElementById('modal-content');
     const start = new Date(b.start);
-    const dateStr = start.toISOString().slice(0,10);
-    const timeStr = start.toTimeString().slice(0,5);
+    const { dateStr, timeStr } = toChicagoDateTimeParts(start);
     const storedServiceName = SLUG_TO_SERVICE[b.eventType] || b.title;
     // Appointments edited with multiple services get saved with a
     // comma-joined name ("Gel Manicure, Soak Off") — split that back out
@@ -1163,7 +1942,15 @@
         ? `This appointment is already closed out. Changing the total here will charge or refund the difference right away.`
         : "Changes here don't charge or log any payment — the remainder just updates for the next Complete Payment."}</div>
 
-      ${b.card ? `<div class="saved-card-box"><span class="chip">${b.card.brand}</span> Card on file ending in ${b.card.last4}</div>` : ''}
+      ${b.card
+        ? `<div class="saved-card-box"><span class="chip">${b.card.brand}</span> Card on file ending in ${b.card.last4} <button type="button" class="btn btn-ghost" style="padding:4px 10px; font-size:11px; margin-left:10px;" onclick="edToggleCardSection()">Replace Card</button></div>`
+        : `<div class="method-note warn" style="margin-bottom:10px;">No card on file for this client. <button type="button" class="btn btn-ghost" style="padding:4px 10px; font-size:11px; margin-left:6px;" onclick="edToggleCardSection()">Add Card</button></div>`}
+      <div id="ed-card-section" style="display:none; margin-bottom:16px;">
+        <div class="card-element-box" id="ed-card-element"></div>
+        <div class="card-save-note">Enter the card the client gave you — it's sent straight to Stripe and never touches our own server. No charge happens now.</div>
+        <div class="card-save-error" id="ed-card-error"></div>
+        <button type="button" class="btn btn-solid" id="ed-card-save-btn" style="margin-top:10px; padding:8px 16px; font-size:12.5px;" onclick="edSaveCard('${uid}')">Save Card</button>
+      </div>
 
       <div class="field"><label>First name</label><input type="text" id="ed-first-name" value="${escapeAttr(nameParts[0]||'')}"></div>
       <div class="field"><label>Last name</label><input type="text" id="ed-last-name" value="${escapeAttr(nameParts.slice(1).join(' ')||'')}"></div>
@@ -1194,7 +1981,81 @@
       </div>
     `;
     document.getElementById('modal-backdrop').hidden = false;
+    edCardElementMounted = false;
   }
+
+  // ===== Add/replace a card on any existing appointment =====
+  let edCardElementInstance = null;
+  let edCardElementMounted = false;
+
+  function edToggleCardSection(){
+    const section = document.getElementById('ed-card-section');
+    const show = section.style.display === 'none';
+    section.style.display = show ? '' : 'none';
+    if (show && !edCardElementMounted){
+      if (!stripe){
+        document.getElementById('ed-card-error').textContent = "Couldn't load Stripe — card saving isn't available right now.";
+        return;
+      }
+      const elements = stripe.elements();
+      edCardElementInstance = elements.create('card', {
+        style: { base: { fontFamily: "'Work Sans', sans-serif", fontSize: '14px', color: '#2B241C', '::placeholder': { color: '#8A6A3C' } } }
+      });
+      edCardElementInstance.mount('#ed-card-element');
+      edCardElementMounted = true;
+    }
+  }
+
+  async function edSaveCard(uid){
+    const b = findBooking(uid);
+    const errBox = document.getElementById('ed-card-error');
+    errBox.textContent = '';
+    // Use whatever email is currently in the form (the admin may have just
+    // typed one in), falling back to the appointment's own on file.
+    const email = (document.getElementById('ed-email').value || '').trim() || b.attendeeEmail;
+    if (!email){
+      errBox.textContent = 'Add an email for this client first — Stripe needs one to save a card.';
+      return;
+    }
+    if (!edCardElementMounted){
+      errBox.textContent = 'Enter card details first.';
+      return;
+    }
+    const btn = document.getElementById('ed-card-save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      const siRes = await fetch('/.netlify/functions/create-admin-setup-intent', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ email, name: b.attendeeName, appointmentId: uid })
+      });
+      const siData = await siRes.json();
+      if (!siRes.ok) throw new Error(siData.error || "Couldn't start saving this card.");
+
+      const { setupIntent, error } = await stripe.confirmCardSetup(siData.clientSecret, {
+        payment_method: { card: edCardElementInstance, billing_details: { name: b.attendeeName, email } }
+      });
+      if (error) throw new Error(error.message || 'Card could not be saved.');
+
+      const attachRes = await fetch('/.netlify/functions/attach-appointment-card', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ appointmentId: uid, setupIntentId: setupIntent.id, customerId: siData.customerId })
+      });
+      const attachData = await attachRes.json();
+      if (!attachRes.ok) throw new Error(attachData.error || "Couldn't finish saving this card.");
+
+      showToast('Card saved on file.');
+      closeModal();
+      await loadSchedule();
+    } catch (err){
+      errBox.textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = 'Save Card';
+    }
+  }
+
   function edToggleCustom(){
     const checked = document.getElementById('ed-custom-check').checked;
     document.getElementById('ed-custom-title').disabled = !checked;
@@ -1247,7 +2108,7 @@
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           appointmentId: uid, firstName, lastName, email,
-          startTime: new Date(`${dateStr}T${timeStr}:00`).toISOString(),
+          startTime: chicagoWallTimeToUtc(dateStr, timeStr).toISOString(),
           serviceSlug, serviceName, newPrice, notes, services,
           // A fresh id per click — if this exact request is ever retried
           // (slow network), the server reuses it so Stripe doesn't charge
@@ -1264,6 +2125,221 @@
       showToast("Couldn't save this: " + err.message, true);
       btn.disabled = false;
       btn.textContent = isCompleted ? 'Save & Settle' : 'Save Changes';
+    }
+  }
+
+  // ===== Add Appointment (manual, admin-only — no date limit) =====
+  function openAddAppointment(){
+    const modal = document.getElementById('modal-content');
+    const now = new Date();
+    const dateStr = toDateStr(now);
+    modal.innerHTML = `
+      <h2>Add Appointment</h2>
+      <div class="sub">For booking a client directly — by phone, walk-in, or any date, with no 4-week limit like the website. This creates the appointment as already confirmed.</div>
+
+      <div class="field"><label>First name</label><input type="text" id="add-appt-first-name"></div>
+      <div class="field"><label>Last name</label><input type="text" id="add-appt-last-name"></div>
+      <div class="field"><label>Email</label><input type="email" id="add-email"></div>
+      <div class="field"><label>Phone</label><input type="tel" id="add-phone"></div>
+      <div class="field"><label>Date</label><input type="date" id="add-appt-date" value="${dateStr}"></div>
+      <div class="field"><label>Time</label><input type="time" id="add-time" value="10:00"></div>
+
+      <div class="field">
+        <label>Service(s)</label>
+        <div class="svc-checkbox-group" id="add-svc-group">
+          ${SERVICES.map(s => `<label><input type="checkbox" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" data-duration="${s.duration}" onchange="addUpdateAmount()"> ${s.name} — $${s.price}</label>`).join('')}
+          <label class="custom-svc-row">
+            <input type="checkbox" id="add-custom-check" onchange="addToggleCustom()">
+            <span>Other:</span>
+            <input type="text" id="add-custom-title" placeholder="Custom service" disabled oninput="addUpdateAmount()">
+            <input type="number" id="add-custom-price" placeholder="$0.00" step="0.01" disabled oninput="addUpdateAmount()">
+          </label>
+        </div>
+        <div class="method-note">Pick every service for this visit — price and the calendar block both add up automatically.</div>
+      </div>
+
+      <div class="field"><label>Total price</label><input type="number" id="add-price" step="0.01" value="0.00"></div>
+
+      <div class="field">
+        <label>Deposit collected (optional)</label>
+        <div class="svc-checkbox-group" style="max-height:none;">
+          <div class="custom-svc-row">
+            <span>$</span>
+            <input type="number" id="add-deposit-amount" placeholder="0.00" step="0.01" value="0" style="width:90px;" oninput="addDepositChanged()">
+            <select id="add-deposit-method" style="flex:1 1 140px;">
+              <option value="cash">Cash</option>
+              <option value="zelle">Zelle</option>
+              <option value="card_logged">Card (charged elsewhere)</option>
+            </select>
+          </div>
+        </div>
+        <div class="method-note">Leave at $0 if no deposit was collected — you can log one later from Complete Payment.</div>
+      </div>
+
+      <div class="field"><label>Notes</label><textarea id="add-notes" rows="3" placeholder="Anything worth remembering about this client or booking..."></textarea></div>
+
+      <div class="field">
+        <label class="card-save-toggle">
+          <input type="checkbox" id="add-save-card-toggle" onchange="addToggleSaveCard()">
+          Save a card on file for this client
+        </label>
+        <div id="add-card-element-wrap" style="display:none;">
+          <div class="card-element-box" id="add-card-element"></div>
+          <div class="card-save-note">Enter the card the client gave you — it's sent straight to Stripe and never touches our own server. No charge happens now; this just saves it so you can charge it later from Complete Payment.</div>
+          <div class="card-save-error" id="add-card-error"></div>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+        <button class="btn btn-solid" id="add-submit-btn" onclick="addApptSubmit()">Add Appointment</button>
+      </div>
+    `;
+    document.getElementById('modal-backdrop').hidden = false;
+    addCardElementMounted = false;
+  }
+
+  // ===== Save-a-card step (Stripe Elements — card never touches our server) =====
+  const STRIPE_PUBLISHABLE_KEY = "pk_live_51UAa8LGRCSQla3pW5uNx4DYxLUWEn33UK4qLEbdYXD9m6YaMpxF9XQ7b4KcUDRf0kVKcxeJvVr558XlbeenAxvDy00b40i5ZWI";
+  const stripe = window.Stripe ? Stripe(STRIPE_PUBLISHABLE_KEY) : null;
+  let addCardElementInstance = null;
+  let addCardElementMounted = false;
+
+  function addToggleSaveCard(){
+    const checked = document.getElementById('add-save-card-toggle').checked;
+    document.getElementById('add-card-element-wrap').style.display = checked ? '' : 'none';
+    if (checked && !addCardElementMounted){
+      if (!stripe){
+        document.getElementById('add-card-error').textContent = "Couldn't load Stripe — card saving isn't available right now.";
+        return;
+      }
+      const elements = stripe.elements();
+      addCardElementInstance = elements.create('card', {
+        style: { base: { fontFamily: "'Work Sans', sans-serif", fontSize: '14px', color: '#2B241C', '::placeholder': { color: '#8A6A3C' } } }
+      });
+      addCardElementInstance.mount('#add-card-element');
+      addCardElementMounted = true;
+    }
+  }
+  function addToggleCustom(){
+    const checked = document.getElementById('add-custom-check').checked;
+    document.getElementById('add-custom-title').disabled = !checked;
+    document.getElementById('add-custom-price').disabled = !checked;
+    addUpdateAmount();
+  }
+  function addUpdateAmount(){
+    const checked = document.querySelectorAll('#add-svc-group input[type="checkbox"]:checked:not(#add-custom-check)');
+    let total = Array.from(checked).reduce((s,cb) => s + parseFloat(cb.dataset.price||0), 0);
+    if (document.getElementById('add-custom-check').checked){
+      total += parseFloat(document.getElementById('add-custom-price').value) || 0;
+    }
+    document.getElementById('add-price').value = total.toFixed(2);
+  }
+  function addDepositChanged(){
+    // nothing to compute, just here so the input has a handler for consistency
+  }
+  async function addApptSubmit(){
+    const firstName = document.getElementById('add-appt-first-name').value.trim();
+    const lastName = document.getElementById('add-appt-last-name').value.trim();
+    const email = document.getElementById('add-email').value.trim();
+    const phone = document.getElementById('add-phone').value.trim();
+    const dateStr = document.getElementById('add-appt-date').value;
+    const timeStr = document.getElementById('add-time').value;
+    const notes = document.getElementById('add-notes').value.trim();
+
+    if (!firstName || !dateStr || !timeStr){
+      showToast('First name, date, and time are required.', true);
+      return;
+    }
+
+    const checkedBoxes = document.querySelectorAll('#add-svc-group input[type="checkbox"]:checked:not(#add-custom-check)');
+    const names = Array.from(checkedBoxes).map(cb => cb.value);
+    const slugs = Array.from(checkedBoxes).map(cb => cb.dataset.slug);
+    let durationMinutes = Array.from(checkedBoxes).reduce((s,cb) => s + (parseInt(cb.dataset.duration, 10) || 0), 0);
+    let customTitle = null, customPrice = 0;
+    if (document.getElementById('add-custom-check').checked){
+      customTitle = document.getElementById('add-custom-title').value.trim();
+      if (!customTitle){ showToast('Enter a title for the custom service.', true); return; }
+      customPrice = parseFloat(document.getElementById('add-custom-price').value) || 0;
+      names.push(customTitle);
+      slugs.push(slugify(customTitle));
+      durationMinutes += 60; // no duration on file for a one-off custom service — default to an hour
+    }
+    if (names.length === 0){ showToast('Pick at least one service.', true); return; }
+    if (durationMinutes <= 0) durationMinutes = 60;
+
+    const serviceName = names.join(', ');
+    const serviceSlug = slugs.join(',');
+    const totalPrice = parseFloat(document.getElementById('add-price').value) || 0;
+    const depositAmount = parseFloat(document.getElementById('add-deposit-amount').value) || 0;
+    const depositMethod = document.getElementById('add-deposit-method').value;
+
+    const btn = document.getElementById('add-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Adding…';
+    try {
+      const res = await fetch('/.netlify/functions/admin-create-appointment', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({
+          firstName, lastName, email, phone, notes,
+          startTime: chicagoWallTimeToUtc(dateStr, timeStr).toISOString(),
+          durationMinutes, serviceName, serviceSlug, services: names,
+          totalPrice,
+          depositAmount, depositMethod
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to add appointment');
+
+      // Appointment exists now — if "save a card" was checked, finish that
+      // separately. A failure here should NOT look like the whole thing
+      // failed; the appointment is already on the books either way.
+      const wantsCardSaved = document.getElementById('add-save-card-toggle').checked;
+      if (wantsCardSaved){
+        btn.textContent = 'Saving card…';
+        const cardErr = document.getElementById('add-card-error');
+        cardErr.textContent = '';
+        if (!email){
+          showToast('Appointment added, but a card needs an email on file to save — add one later from Edit.', true);
+        } else {
+          try {
+            const siRes = await fetch('/.netlify/functions/create-admin-setup-intent', {
+              method: 'POST',
+              headers: apiHeaders({ 'Content-Type': 'application/json' }),
+              body: JSON.stringify({ email, name: `${firstName} ${lastName}`.trim(), appointmentId: data.appointmentId })
+            });
+            const siData = await siRes.json();
+            if (!siRes.ok) throw new Error(siData.error || "Couldn't start saving this card.");
+
+            const { setupIntent, error } = await stripe.confirmCardSetup(siData.clientSecret, {
+              payment_method: { card: addCardElementInstance, billing_details: { name: `${firstName} ${lastName}`.trim(), email } }
+            });
+            if (error) throw new Error(error.message || 'Card could not be saved.');
+
+            const attachRes = await fetch('/.netlify/functions/attach-appointment-card', {
+              method: 'POST',
+              headers: apiHeaders({ 'Content-Type': 'application/json' }),
+              body: JSON.stringify({ appointmentId: data.appointmentId, setupIntentId: setupIntent.id, customerId: siData.customerId })
+            });
+            const attachData = await attachRes.json();
+            if (!attachRes.ok) throw new Error(attachData.error || "Couldn't finish saving this card.");
+
+            showToast('Appointment added and card saved on file.');
+          } catch (cardErrCaught){
+            showToast('Appointment added, but the card could not be saved: ' + cardErrCaught.message, true);
+          }
+        }
+      } else {
+        showToast('Appointment added.');
+      }
+
+      closeModal();
+      await loadSchedule();
+    } catch (err){
+      showToast("Couldn't add this: " + err.message, true);
+      btn.disabled = false;
+      btn.textContent = 'Add Appointment';
     }
   }
 
