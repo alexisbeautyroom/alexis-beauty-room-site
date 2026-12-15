@@ -30,14 +30,39 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid JSON body' }) };
   }
 
-  const { amount, email, name, serviceName, appointmentId } = payload;
-  if (!amount || !email) {
-    return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required fields: amount, email' }) };
+  const { email, name, appointmentId } = payload;
+  if (!appointmentId || !email) {
+    return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required fields: appointmentId, email' }) };
+  }
+
+  const SUPABASE_URL = process.env.SUPABASE_URL;
+  const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
+  if (!SUPABASE_URL || !SUPABASE_SECRET_KEY) {
+    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Server is missing Supabase environment variables' }) };
   }
 
   const authHeader = 'Basic ' + Buffer.from(secretKey + ':').toString('base64');
 
   try {
+    // The deposit amount and service name come from the appointment row
+    // itself — created a moment ago by create-appointment.js, which already
+    // looked the real price up from the services table. We never trust an
+    // "amount" sent directly in this request; doing so would let anyone
+    // reopen dev tools and request a deposit PaymentIntent for whatever
+    // amount they want, independent of what was actually booked.
+    const apptRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&select=deposit_amount,service_name,status&limit=1`, {
+      headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` }
+    });
+    const apptRows = await apptRes.json();
+    if (!apptRes.ok || !Array.isArray(apptRows) || apptRows.length === 0) {
+      return { statusCode: 404, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Appointment not found.' }) };
+    }
+    const appt = apptRows[0];
+    if (appt.status !== 'pending') {
+      return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'This booking is no longer awaiting payment — please start over.' }) };
+    }
+    const amount = Number(appt.deposit_amount);
+    const serviceName = appt.service_name;
     // Find an existing Stripe Customer by email, or create a new one.
     // Reusing the same Customer record is what lets us find "the saved card"
     // later when charging the remainder.
@@ -81,10 +106,18 @@ exports.handler = async (event) => {
       description: serviceName ? `Deposit — ${serviceName}` : 'Deposit',
       'metadata[source]': 'deposit'
     });
-    if (appointmentId) piParams.append('metadata[appointment_id]', appointmentId);
+    piParams.append('metadata[appointment_id]', appointmentId);
+    // A stable key tied to this one appointment: if this request is ever
+    // retried (slow network, browser retry) Stripe recognizes it as the
+    // same attempt and returns the original PaymentIntent instead of
+    // creating a second one for the same booking.
     const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
       method: 'POST',
-      headers: { 'Authorization': authHeader, 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Authorization': authHeader,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Idempotency-Key': `deposit-${appointmentId}`
+      },
       body: piParams.toString()
     });
     const piData = await piRes.json();
@@ -93,7 +126,11 @@ exports.handler = async (event) => {
     return {
       statusCode: 200,
       headers: CORS_HEADERS,
-      body: JSON.stringify({ clientSecret: piData.client_secret, customerId, paymentIntentId: piData.id })
+      // amount is returned so the booking page can show the customer the
+      // real, authoritative deposit figure right before they pay — it's
+      // looked up from the database above, not from anything the browser
+      // sent, so it's always the true amount that's about to be charged.
+      body: JSON.stringify({ clientSecret: piData.client_secret, customerId, paymentIntentId: piData.id, amount })
     };
   } catch (err) {
     return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
