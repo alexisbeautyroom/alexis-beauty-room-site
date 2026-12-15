@@ -1,11 +1,44 @@
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
+const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
 
 exports.handler = async (event) => {
   try {
     const { appointmentId, paymentIntentId, customerId } = JSON.parse(event.body);
-    if (!appointmentId) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'Missing appointmentId' }) };
+    if (!appointmentId || !paymentIntentId) {
+      return { statusCode: 400, body: JSON.stringify({ error: 'Missing appointmentId or paymentIntentId' }) };
+    }
+    if (!STRIPE_SECRET_KEY) {
+      return { statusCode: 500, body: JSON.stringify({ error: 'Server is missing STRIPE_SECRET_KEY environment variable' }) };
+    }
+
+    // Never trust the browser's word that payment succeeded — verify the
+    // PaymentIntent directly with Stripe first. Without this, anyone could
+    // skip paying and call this endpoint with a made-up id to confirm a
+    // booking for free. We also check the amount and that this PaymentIntent
+    // was actually created for THIS appointment (via the metadata we set in
+    // create-deposit-intent.js), so a valid-but-unrelated PaymentIntent from
+    // a different, cheaper booking can't be reused here either.
+    const apptLookup = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&select=deposit_amount,status&limit=1`, {
+      headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` }
+    });
+    const apptLookupRows = await apptLookup.json();
+    if (!apptLookup.ok || !Array.isArray(apptLookupRows) || apptLookupRows.length === 0) {
+      return { statusCode: 404, body: JSON.stringify({ error: 'Appointment not found.' }) };
+    }
+    const apptForCheck = apptLookupRows[0];
+
+    const piCheckRes = await fetch(`https://api.stripe.com/v1/payment_intents/${paymentIntentId}`, {
+      headers: { Authorization: 'Basic ' + Buffer.from(STRIPE_SECRET_KEY + ':').toString('base64') }
+    });
+    const piCheckData = await piCheckRes.json();
+    if (!piCheckRes.ok) {
+      return { statusCode: 402, body: JSON.stringify({ error: 'Could not verify that payment with Stripe.' }) };
+    }
+    const expectedCents = Math.round(Number(apptForCheck.deposit_amount) * 100);
+    const belongsToThisAppt = piCheckData.metadata && piCheckData.metadata.appointment_id === appointmentId;
+    if (piCheckData.status !== 'succeeded' || piCheckData.amount !== expectedCents || !belongsToThisAppt) {
+      return { statusCode: 402, body: JSON.stringify({ error: 'Payment has not actually succeeded yet — please try again.' }) };
     }
 
     // Only flips the row if it is STILL pending — if the 10-minute hold
@@ -14,11 +47,10 @@ exports.handler = async (event) => {
     // it worked.
     //
     // Also stores the deposit's PaymentIntent id and Stripe customer id on
-    // the row (when passed) so the admin Schedule tab can later look up the
-    // client's saved card (via customerId) and refund the exact original
-    // charge if needed (via paymentIntentId) — rather than guessing.
-    const patchBody = { status: 'confirmed', expires_at: null };
-    if (paymentIntentId) patchBody.stripe_payment_intent_id = paymentIntentId;
+    // the row so the admin Schedule tab can later look up the client's
+    // saved card (via customerId) and refund the exact original charge if
+    // needed (via paymentIntentId) — rather than guessing.
+    const patchBody = { status: 'confirmed', expires_at: null, stripe_payment_intent_id: paymentIntentId };
     if (customerId) patchBody.stripe_customer_id = customerId;
 
     const res = await fetch(
