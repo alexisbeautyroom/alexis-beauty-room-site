@@ -219,6 +219,32 @@
     font-size:13.5px; white-space:normal; cursor:pointer; color:var(--ink);
   }
 
+  .svc-edit-row{
+    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
+    padding:10px 0; border-bottom:1px solid var(--line);
+  }
+  .svc-edit-row:last-child{ border-bottom:none; }
+  .svc-edit-row .svc-name-input{ flex:1 1 180px; min-width:120px; }
+  .svc-edit-row .svc-price-input{ width:90px; flex:0 0 90px; }
+  .svc-edit-row .svc-dur-input{ width:70px; flex:0 0 70px; }
+  .svc-edit-row input{ margin-bottom:0 !important; padding:8px 10px; font-size:13.5px; }
+  .svc-edit-row .svc-unit{ font-size:12px; color:var(--ink-soft); flex:0 0 auto; }
+  .svc-edit-row .svc-row-btns{ display:flex; gap:4px; flex:0 0 auto; margin-left:auto; }
+  .svc-edit-row .svc-row-btns button{
+    width:30px; height:30px; border:1px solid var(--line); background:var(--white);
+    cursor:pointer; font-size:13px; line-height:1; color:var(--ink);
+  }
+  .svc-edit-row .svc-row-btns button:hover{ background:var(--ivory); }
+  .svc-edit-row .svc-row-btns button.danger{ color:var(--red); }
+  @media (max-width:600px){
+    .svc-edit-row{ gap:6px; }
+    .svc-edit-row .svc-name-input{ flex:1 1 100%; order:1; }
+    .svc-edit-row .svc-price-input{ order:2; }
+    .svc-edit-row .svc-dur-input{ order:3; }
+    .svc-edit-row .svc-unit{ order:4; }
+    .svc-edit-row .svc-row-btns{ order:5; margin-left:0; }
+  }
+
   .appt-row{ display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; padding:14px 0; border-bottom:1px solid var(--line); }
   .appt-row:last-child{ border-bottom:none; }
   .appt-left .name{ font-family:'Fraunces',serif; font-size:15px; }
@@ -302,6 +328,7 @@
       <h1>Earnings</h1>
       <div style="display:flex; align-items:center; gap:12px;">
         <span id="load-status"></span>
+        <button class="btn" onclick="openServicesTab('dashboard')">Services</button>
         <button class="btn" onclick="openSchedule()">Back to Schedule</button>
         <button class="btn" onclick="loadAllData()">&#8635; Refresh</button>
       </div>
@@ -528,7 +555,10 @@
   <div id="schedule-view" style="display:none;">
     <div class="dash-header">
       <h1>Schedule</h1>
-      <button class="btn" onclick="closeSchedule()">Earnings</button>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn" onclick="openServicesTab('schedule')">Services</button>
+        <button class="btn" onclick="closeSchedule()">Earnings</button>
+      </div>
     </div>
 
     <div class="panel">
@@ -548,6 +578,37 @@
 
     <div class="panel">
       <div id="schedule-list"></div>
+    </div>
+  </div>
+
+  <div id="services-view" style="display:none;">
+    <div class="dash-header">
+      <h1>Services</h1>
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn" id="svc-back-btn" onclick="closeServicesTab()">Back</button>
+      </div>
+    </div>
+    <p style="font-size:13px; color:var(--ink-soft); margin:-6px 0 18px;">
+      Edit names and prices, reorder with the arrows, or add a new service below. Nothing changes on the booking
+      page until you hit <strong>Save Changes</strong>.
+    </p>
+    <p id="svc-status" style="font-size:13px; color:var(--ink-soft); margin-bottom:14px;"></p>
+
+    <div class="panel">
+      <div class="section-label first">Manicure</div>
+      <div id="svc-rows-mani"></div>
+      <button class="btn" type="button" onclick="svcAdd('mani')" style="margin-top:12px;">+ Add Mani Service</button>
+    </div>
+
+    <div class="panel">
+      <div class="section-label first">Pedicure</div>
+      <div id="svc-rows-pedi"></div>
+      <button class="btn" type="button" onclick="svcAdd('pedi')" style="margin-top:12px;">+ Add Pedi Service</button>
+    </div>
+
+    <div class="modal-actions" style="max-width:520px;">
+      <button class="btn" type="button" onclick="closeServicesTab()">Cancel</button>
+      <button class="btn btn-solid" type="button" id="svc-save-btn" onclick="svcSaveAll()">Save Changes</button>
     </div>
   </div>
 </div>
@@ -590,6 +651,7 @@
       }
       ADMIN_PW = pw;
       document.getElementById('login-gate').style.display = "none";
+      await loadServiceCatalog();
       openSchedule();
     } catch (err){
       document.getElementById('login-error').textContent = "Couldn't reach the server — check your connection.";
@@ -628,42 +690,30 @@
   }
 
   // ===== Schedule view =====
-  const SLUG_TO_SERVICE = {
-    "gel-manicure": "Gel Manicure",
-    "structured-manicure": "Structured Manicure",
-    "short-acrylic-full-set": "Short Acrylic Full Set",
-    "medium-acrylic-full-set": "Medium Acrylic Full Set",
-    "long-acrylic-full-set": "Long Acrylic Full Set",
-    "xl-acrylic-full-set": "XL Acrylic Full Set",
-    "xxl-acrylic-full-set": "XXL Acrylic Full Set",
-    "short-gel-x-full-set": "Short Gel-X Full Set",
-    "medium-gel-x-full-set": "Medium Gel-X Full Set",
-    "long-gel-x-full-set": "Long Gel-X Full Set",
-    "xl-gel-x-full-set": "XL Gel-X Full Set",
-    "xxl-gel-x-full-set": "XXL Gel-X Full Set",
-    "gel-pedicure": "Gel Pedicure",
-    "structured-pedicure": "Structured Pedicure",
-    "acrylic-toes": "Acrylic Toes",
-    "soak-off": "Soak Off",
-    "foreign-soak-off": "Foreign Soak Off"
-  };
+  // SLUG_TO_SERVICE and SERVICES are no longer hard-coded — they're loaded
+  // from the same `services` table the Services tab edits, via
+  // loadServiceCatalog() (called right after unlock()). That's what keeps
+  // Complete Payment / Edit's checklists, and the booking page itself,
+  // showing the same names/prices without ever needing two edits.
+  let SLUG_TO_SERVICE = {};
+  let SERVICES = [];
 
-  const SLUG_TO_PRICE = {
-    "gel-manicure": 60, "structured-manicure": 85,
-    "short-acrylic-full-set": 65, "medium-acrylic-full-set": 70, "long-acrylic-full-set": 80,
-    "xl-acrylic-full-set": 90, "xxl-acrylic-full-set": 95,
-    "short-gel-x-full-set": 75, "medium-gel-x-full-set": 80, "long-gel-x-full-set": 85,
-    "xl-gel-x-full-set": 95, "xxl-gel-x-full-set": 105,
-    "gel-pedicure": 80, "structured-pedicure": 120, "acrylic-toes": 100,
-    "soak-off": 20, "foreign-soak-off": 35
-  };
+  async function loadServiceCatalog(){
+    try {
+      const res = await fetch('/.netlify/functions/get-services');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load services');
+      const all = [...(data.mani || []), ...(data.pedi || [])];
+      SERVICES = all.map(s => ({ slug: s.slug, name: s.name, price: s.price }));
+      SLUG_TO_SERVICE = {};
+      all.forEach(s => { SLUG_TO_SERVICE[s.slug] = s.name; });
+    } catch (err){
+      // Non-fatal — the checklists will just show empty until a refresh;
+      // the Schedule list itself (which doesn't need this) still works.
+      console.error('Could not load service catalog:', err.message);
+    }
+  }
 
-  // Built from the two maps above so the Complete Payment / Edit service
-  // checklists always match the real catalog (name, price, and the slug
-  // needed when saving back to the appointment's service_slug column).
-  const SERVICES = Object.keys(SLUG_TO_SERVICE).map(slug => ({
-    slug, name: SLUG_TO_SERVICE[slug], price: SLUG_TO_PRICE[slug]
-  }));
   function slugify(title){
     return title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'custom-service';
   }
@@ -684,6 +734,128 @@
     document.getElementById('schedule-view').style.display = 'none';
     document.getElementById('dashboard').style.display = 'block';
     await loadAllData();
+  }
+
+  // ===== Services tab =====
+  let serviceDraft = { mani: [], pedi: [] };
+  let serviceDraftDirty = false;
+  let servicesReturnTo = 'schedule';
+
+  async function openServicesTab(returnTo){
+    servicesReturnTo = returnTo || 'schedule';
+    document.getElementById('svc-back-btn').textContent = servicesReturnTo === 'dashboard' ? 'Back to Earnings' : 'Back to Schedule';
+    document.getElementById('dashboard').style.display = 'none';
+    document.getElementById('schedule-view').style.display = 'none';
+    document.getElementById('services-view').style.display = 'block';
+    const status = document.getElementById('svc-status');
+    status.textContent = 'Loading…';
+    serviceDraftDirty = false; // reset up front so a failed reload below doesn't inherit a stale "unsaved changes" flag from a previous visit
+    try {
+      const res = await fetch('/.netlify/functions/get-services');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load services');
+      serviceDraft = { mani: data.mani || [], pedi: data.pedi || [] };
+      serviceDraftDirty = false;
+      status.textContent = '';
+      renderServiceEditor();
+    } catch (err){
+      status.textContent = "Couldn't load services: " + err.message;
+    }
+  }
+
+  function closeServicesTab(){
+    if (serviceDraftDirty && !confirm("You have unsaved changes to the service menu — leave without saving?")) return;
+    document.getElementById('services-view').style.display = 'none';
+    serviceDraftDirty = false;
+    if (servicesReturnTo === 'dashboard'){
+      document.getElementById('dashboard').style.display = 'block';
+      loadAllData();
+    } else {
+      openSchedule();
+    }
+  }
+
+  function renderServiceEditor(){
+    ['mani', 'pedi'].forEach(cat => {
+      const container = document.getElementById('svc-rows-' + cat);
+      container.innerHTML = serviceDraft[cat].map((svc, i) => `
+        <div class="svc-edit-row">
+          <input class="svc-name-input" type="text" value="${escapeAttr(svc.name)}" placeholder="Service name"
+            oninput="svcField('${cat}', ${i}, 'name', this.value)">
+          <span class="svc-unit">$</span>
+          <input class="svc-price-input" type="number" step="0.01" min="0" value="${svc.price}" placeholder="Price"
+            oninput="svcField('${cat}', ${i}, 'price', this.value)">
+          <input class="svc-dur-input" type="number" step="5" min="0" value="${svc.duration}" placeholder="Mins"
+            oninput="svcField('${cat}', ${i}, 'duration', this.value)">
+          <span class="svc-unit">min</span>
+          <div class="svc-row-btns">
+            <button type="button" title="Move up" onclick="svcMove('${cat}', ${i}, -1)" ${i===0?'disabled':''}>&uarr;</button>
+            <button type="button" title="Move down" onclick="svcMove('${cat}', ${i}, 1)" ${i===serviceDraft[cat].length-1?'disabled':''}>&darr;</button>
+            <button type="button" class="danger" title="Remove" onclick="svcRemove('${cat}', ${i})">&times;</button>
+          </div>
+        </div>
+      `).join('') || `<p style="font-size:13px; color:var(--ink-soft);">No services yet — add one below.</p>`;
+    });
+  }
+
+  function svcField(cat, idx, field, value){
+    if (!serviceDraft[cat][idx]) return;
+    serviceDraft[cat][idx][field] = (field === 'price' || field === 'duration') ? parseFloat(value) || 0 : value;
+    serviceDraftDirty = true;
+  }
+
+  function svcMove(cat, idx, dir){
+    const list = serviceDraft[cat];
+    const target = idx + dir;
+    if (target < 0 || target >= list.length) return;
+    [list[idx], list[target]] = [list[target], list[idx]];
+    serviceDraftDirty = true;
+    renderServiceEditor();
+  }
+
+  function svcRemove(cat, idx){
+    serviceDraft[cat].splice(idx, 1);
+    serviceDraftDirty = true;
+    renderServiceEditor();
+  }
+
+  function svcAdd(cat){
+    serviceDraft[cat].push({ name: '', price: 0, duration: 60 });
+    serviceDraftDirty = true;
+    renderServiceEditor();
+    const rows = document.querySelectorAll('#svc-rows-' + cat + ' .svc-edit-row');
+    const last = rows[rows.length - 1];
+    if (last) last.querySelector('.svc-name-input').focus();
+  }
+
+  async function svcSaveAll(){
+    const status = document.getElementById('svc-status');
+    const badRow = ['mani', 'pedi'].some(cat => serviceDraft[cat].some(s => !String(s.name).trim() || !(s.price > 0)));
+    if (badRow){
+      status.textContent = "Every service needs a name and a price greater than $0.";
+      return;
+    }
+    const btn = document.getElementById('svc-save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    status.textContent = '';
+    try {
+      const res = await fetch('/.netlify/functions/save-services', {
+        method: 'POST',
+        headers: apiHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ mani: serviceDraft.mani, pedi: serviceDraft.pedi })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to save services');
+      showToast('Services saved — the booking page now shows the new menu.');
+      await loadServiceCatalog(); // so Complete Payment / Edit checklists reflect the change right away
+      await openServicesTab(servicesReturnTo); // reload fresh from the database to confirm, keeping the right "Back to" label
+    } catch (err){
+      status.textContent = "Couldn't save: " + err.message;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save Changes';
+    }
   }
 
   // ===== Schedule tab v2 =====
@@ -757,7 +929,11 @@
     }
     container.innerHTML = scheduleBookings.map(b => {
       const start = new Date(b.start);
-      const serviceName = SLUG_TO_SERVICE[b.eventType] || b.eventType || b.title;
+      // b.title is the name frozen onto this appointment at booking time — always
+      // trust that first. The live SLUG_TO_SERVICE map only fills in a name for
+      // legacy rows with no stored title; after a rename/delete it won't have
+      // this slug anymore, so it must never come before b.title.
+      const serviceName = b.title || SLUG_TO_SERVICE[b.eventType] || b.eventType;
       const dateLabel = start.toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric'}) + ' · ' + start.toLocaleTimeString('en-US',{hour:'numeric', minute:'2-digit'});
       const noteIcon = b.notes ? ` <span class="note-icon" title="${escapeAttr(b.notes)}" onclick="showNote('${b.uid}')">&#128221;</span>` : '';
 
@@ -1072,7 +1248,11 @@
         body: JSON.stringify({
           appointmentId: uid, firstName, lastName, email,
           startTime: new Date(`${dateStr}T${timeStr}:00`).toISOString(),
-          serviceSlug, serviceName, newPrice, notes, services
+          serviceSlug, serviceName, newPrice, notes, services,
+          // A fresh id per click — if this exact request is ever retried
+          // (slow network), the server reuses it so Stripe doesn't charge
+          // or refund the card twice for the same click.
+          idempotencyKey: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + '-' + Math.random())
         })
       });
       const data = await res.json();
