@@ -564,6 +564,7 @@
         <div class="confirm-summary" id="confirm-summary"></div>
         <p class="wiz-hint" id="confirm-note" style="margin-top:18px;"></p>
         <div id="payment-step" hidden style="margin-top:22px;">
+          <p id="payment-amount-label" style="font-weight:600; margin-bottom:12px;"></p>
           <div id="payment-element" style="margin-bottom:16px;"></div>
           <div id="payment-error" style="color:#A6493A; font-size:13px; margin-bottom:12px;"></div>
           <button type="button" class="btn btn-solid" id="pay-deposit-btn" onclick="handlePayDeposit()">Pay Deposit</button>
@@ -907,29 +908,11 @@
   let stripeElements = null;
   let pendingBookingInfo = null; // holds name/email/phone/amount between booking + payment steps
 
-  const SERVICES = {
-    mani: [
-      { name: "Gel Manicure", slug: "gel-manicure", price: 60, duration: 120 },
-      { name: "Structured Manicure", slug: "structured-manicure", price: 85, duration: 120 },
-      { name: "Short Acrylic Full Set", slug: "short-acrylic-full-set", price: 65, duration: 150 },
-      { name: "Medium Acrylic Full Set", slug: "medium-acrylic-full-set", price: 70, duration: 180 },
-      { name: "Long Acrylic Full Set", slug: "long-acrylic-full-set", price: 80, duration: 180 },
-      { name: "XL Acrylic Full Set", slug: "xl-acrylic-full-set", price: 90, duration: 180 },
-      { name: "XXL Acrylic Full Set", slug: "xxl-acrylic-full-set", price: 95, duration: 180 },
-      { name: "Short Gel‑X Full Set", slug: "short-gel-x-full-set", price: 75, duration: 120 },
-      { name: "Medium Gel‑X Full Set", slug: "medium-gel-x-full-set", price: 80, duration: 120 },
-      { name: "Long Gel‑X Full Set", slug: "long-gel-x-full-set", price: 85, duration: 120 },
-      { name: "XL Gel‑X Full Set", slug: "xl-gel-x-full-set", price: 95, duration: 120 },
-      { name: "XXL Gel‑X Full Set", slug: "xxl-gel-x-full-set", price: 105, duration: 120 },
-      { name: "Soak Off", slug: "soak-off", price: 20, duration: 30 },
-      { name: "Foreign Soak Off", slug: "foreign-soak-off", price: 1, duration: 30 }
-    ],
-    pedi: [
-      { name: "Gel Pedicure", slug: "gel-pedicure", price: 80, duration: 60 },
-      { name: "Structured Pedicure", slug: "structured-pedicure", price: 120, duration: 75 },
-      { name: "Acrylic Toes", slug: "acrylic-toes", price: 100, duration: 120 }
-    ]
-  };
+  // Loaded fresh from the database on page load (see loadServices() near the
+  // bottom of this script) so the owner's Services tab in the admin page is
+  // the one place that controls names, prices, durations and order — no
+  // hard-coded list here anymore.
+  let SERVICES = { mani: [], pedi: [] };
 
   // Studio hours by weekday (0=Sun...6=Sat). Only Thu(4), Fri(5), Sat(6), Sun(0) are open.
   // NOTE: this is only used to decide which weekday buttons to *show* in the quick-pick
@@ -945,13 +928,37 @@
   let wizState = { category: "mani", service: null, date: null, time: null, timeISO: null };
   let currentWizStep = 1;
 
+  async function loadServices(){
+    const list = document.getElementById('svc-option-list');
+    list.innerHTML = `<div class="svc-meta" style="padding:20px 0;">Loading services…</div>`;
+    try {
+      const res = await fetch('/.netlify/functions/get-services');
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to load services');
+      SERVICES = { mani: data.mani || [], pedi: data.pedi || [] };
+    } catch (err) {
+      list.innerHTML = `<div class="svc-meta" style="padding:20px 0;">Couldn't load services — please refresh the page.</div>`;
+      return;
+    }
+    renderServiceList();
+  }
+
+  function escapeHtml(s){
+    return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+  }
+
   function renderServiceList(){
     const list = document.getElementById('svc-option-list');
     list.innerHTML = "";
-    SERVICES[wizState.category].forEach((svc, i) => {
+    const catServices = SERVICES[wizState.category] || [];
+    if (catServices.length === 0){
+      list.innerHTML = `<div class="svc-meta" style="padding:20px 0;">No services listed here right now — please call or text us to book.</div>`;
+      return;
+    }
+    catServices.forEach((svc, i) => {
       const div = document.createElement('div');
       div.className = "svc-option" + (wizState.service && wizState.service.name === svc.name ? " selected" : "");
-      div.innerHTML = `<div><div class="svc-name">${svc.name}</div><div class="svc-meta">${svc.duration >= 60 ? (svc.duration/60)+"h"+(svc.duration%60?" "+(svc.duration%60)+"m":"") : svc.duration+"m"}</div></div><div class="svc-price">$${svc.price}</div>`;
+      div.innerHTML = `<div><div class="svc-name">${escapeHtml(svc.name)}</div><div class="svc-meta">${svc.duration >= 60 ? (svc.duration/60)+"h"+(svc.duration%60?" "+(svc.duration%60)+"m":"") : svc.duration+"m"}</div></div><div class="svc-price">$${svc.price}</div>`;
       div.addEventListener('click', () => {
         wizState.service = svc;
         renderServiceList();
@@ -1239,6 +1246,14 @@
           // tab has no way to look up the client's saved card later.
           pendingBookingInfo.customerId = depositData.customerId;
 
+          // depositData.amount is the server's own authoritative figure
+          // (looked up from the database, never from anything we sent) —
+          // show THAT, not the number we computed earlier, so what's
+          // displayed always matches what's about to be charged even if a
+          // price changed in the last few moments.
+          pendingBookingInfo.amount = depositData.amount;
+          document.getElementById('payment-amount-label').textContent = `Deposit due now: $${Number(depositData.amount).toFixed(2)}`;
+
           stripeElements = stripe.elements({ clientSecret: depositData.clientSecret });
           const paymentElement = stripeElements.create('payment');
           paymentElement.mount('#payment-element');
@@ -1322,7 +1337,7 @@
       `<div class="cs-row"><span>All set! Your appointment and deposit are confirmed — see you then.</span></div>`;
   }
 
-  renderServiceList();
+  loadServices();
   renderDateGrid();
   showWizStep(1);
 
