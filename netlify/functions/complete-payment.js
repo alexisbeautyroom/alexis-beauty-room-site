@@ -149,13 +149,36 @@ exports.handler = async (event) => {
       loggedAmount = amount;
     }
 
+    let refundShortfall = 0;
     if (mode === 'refund' && method === 'refund_card') {
       if (!STRIPE_SECRET_KEY) throw new Error('Server is missing STRIPE_SECRET_KEY');
       if (!appt.stripe_payment_intent_id) throw new Error("This appointment has no stored deposit charge to refund — it may predate this feature. Refund it directly in Stripe instead.");
 
+      // appt.stripe_payment_intent_id is always the ORIGINAL deposit
+      // charge. If what's being refunded includes money from a SEPARATE
+      // charge too (an earlier real card charge, or an Edit correction),
+      // that extra amount isn't sitting on this charge at all — asking
+      // Stripe to refund more than this one charge actually holds gets
+      // rejected outright. Check what it can actually give back first, so
+      // a shortfall refunds as far as it can go with a clear message,
+      // instead of failing the whole request.
+      const piCheckRes = await fetch(`https://api.stripe.com/v1/payment_intents/${appt.stripe_payment_intent_id}?expand[]=latest_charge`, {
+        headers: { Authorization: stripeAuth }
+      });
+      const piCheckData = await piCheckRes.json();
+      if (!piCheckRes.ok) throw new Error((piCheckData.error && piCheckData.error.message) || "Couldn't verify the original charge before refunding.");
+      const latestCharge = piCheckData.latest_charge;
+      const refundableCents = latestCharge ? Math.max(0, (latestCharge.amount || 0) - (latestCharge.amount_refunded || 0)) : 0;
+      const desiredCents = Math.round(amount * 100);
+
+      if (refundableCents <= 0) {
+        throw new Error(`This client's original deposit charge has already been fully refunded — the $${amount.toFixed(2)} needs to be settled manually (it was collected through a separate charge).`);
+      }
+
+      const actualRefundCents = Math.min(desiredCents, refundableCents);
       const refundParams = new URLSearchParams({
         payment_intent: appt.stripe_payment_intent_id,
-        amount: String(Math.round(amount * 100)),
+        amount: String(actualRefundCents),
         'metadata[source]': 'admin_action',
         'metadata[appointment_id]': appointmentId
       });
@@ -171,7 +194,8 @@ exports.handler = async (event) => {
       const refundData = await refundRes.json();
       if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
       moneyMoved = true;
-      loggedAmount = -amount;
+      loggedAmount = -(actualRefundCents / 100);
+      refundShortfall = Math.round(desiredCents - actualRefundCents) / 100;
     }
 
     if (mode === 'refund' && method !== 'refund_card') {
@@ -207,7 +231,7 @@ exports.handler = async (event) => {
       throw new Error(payErr.message || 'Payment went through, but logging it failed — record it manually.');
     }
 
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, last4 }) };
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, last4, refundShortfall }) };
 
     } catch (innerErr) {
       if (!moneyMoved) {
