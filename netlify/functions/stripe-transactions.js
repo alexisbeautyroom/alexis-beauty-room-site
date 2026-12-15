@@ -22,6 +22,33 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
+// `from`/`to` are Chicago-local calendar dates, and the charge date shown in
+// Earnings needs to be the Chicago-local date too, so everything lines up
+// with the rest of the app (same reasoning as get-appointments.js and the
+// payments-table writers). A bare 'Z' suffix on the date string treats it as
+// already UTC, which is off by Chicago's offset in both directions.
+function getChicagoOffsetMinutes(utcDate) {
+  const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'shortOffset' });
+  const tzPart = dtf.formatToParts(utcDate).find(p => p.type === 'timeZoneName').value;
+  const match = tzPart.match(/GMT([+-]\d+)/);
+  return (match ? parseInt(match[1], 10) : -6) * 60;
+}
+function chicagoWallTimeToUtc(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const guessUtc = new Date(Date.UTC(y, m - 1, d, hh + 6, mm));
+  const offsetMinutes = getChicagoOffsetMinutes(guessUtc);
+  const utc = new Date(Date.UTC(y, m - 1, d, 0, 0));
+  utc.setUTCMinutes(hh * 60 + mm - offsetMinutes);
+  return utc;
+}
+function toChicagoDateStr(utcDate) {
+  const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const parts = dtf.formatToParts(utcDate);
+  const get = t => parts.find(p => p.type === t).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
@@ -53,8 +80,8 @@ exports.handler = async (event) => {
 
   const { from, to } = event.queryStringParameters || {};
   const params = new URLSearchParams({ limit: '100' });
-  if (from) params.append('created[gte]', String(Math.floor(new Date(from + 'T00:00:00Z').getTime() / 1000)));
-  if (to) params.append('created[lte]', String(Math.floor(new Date(to + 'T23:59:59Z').getTime() / 1000)));
+  if (from) params.append('created[gte]', String(Math.floor(chicagoWallTimeToUtc(from, '00:00').getTime() / 1000)));
+  if (to) params.append('created[lte]', String(Math.floor(chicagoWallTimeToUtc(to, '23:59').getTime() / 1000)));
 
   try {
     const res = await fetch(`https://api.stripe.com/v1/charges?${params.toString()}`, {
@@ -80,7 +107,7 @@ exports.handler = async (event) => {
         const [firstName, ...rest] = name.split(' ');
         return {
           id: 'stripe_' + charge.id,
-          date: new Date(charge.created * 1000).toISOString().slice(0, 10),
+          date: toChicagoDateStr(new Date(charge.created * 1000)),
           firstName: firstName || '',
           lastName: rest.join(' ') || '',
           services: [charge.description || 'Card payment'],

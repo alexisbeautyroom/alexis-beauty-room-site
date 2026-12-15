@@ -30,6 +30,18 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
+// The payments table's `date` column is meant to be the Chicago-local
+// calendar date of the appointment, so it lines up with how Earnings groups
+// everything else by day. Slicing the raw UTC start_time instead would put
+// any evening appointment (after 6pm CST / 7pm CDT) one day later than it
+// actually is.
+function toChicagoDateStr(utcDate) {
+  const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
+  const parts = dtf.formatToParts(utcDate);
+  const get = t => parts.find(p => p.type === t).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
@@ -168,7 +180,7 @@ exports.handler = async (event) => {
             method: 'POST',
             headers: sbHeaders,
             body: JSON.stringify({
-              date: appt.start_time.slice(0, 10),
+              date: toChicagoDateStr(new Date(appt.start_time)),
               first_name: appt.client_first_name,
               last_name: appt.client_last_name,
               services: Array.isArray(services) && services.length ? services : [appt.service_name],

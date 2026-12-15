@@ -19,6 +19,28 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
+// `from`/`to` are Chicago-local calendar dates picked in the Schedule tab's
+// date range. Converting them to UTC bounds with a bare 'Z' suffix (treating
+// the date string as if it were already UTC) is off by Chicago's offset —
+// it would miss appointments in the last few hours of each Chicago day and
+// wrongly include ones from the evening before. Go through actual
+// Chicago-wall-clock conversion instead, same as get-availability.js.
+function getChicagoOffsetMinutes(utcDate) {
+  const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'shortOffset' });
+  const tzPart = dtf.formatToParts(utcDate).find(p => p.type === 'timeZoneName').value; // e.g. "GMT-6"
+  const match = tzPart.match(/GMT([+-]\d+)/);
+  return (match ? parseInt(match[1], 10) : -6) * 60;
+}
+function chicagoWallTimeToUtc(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = timeStr.split(':').map(Number);
+  const guessUtc = new Date(Date.UTC(y, m - 1, d, hh + 6, mm));
+  const offsetMinutes = getChicagoOffsetMinutes(guessUtc);
+  const utc = new Date(Date.UTC(y, m - 1, d, 0, 0));
+  utc.setUTCMinutes(hh * 60 + mm - offsetMinutes);
+  return utc;
+}
+
 exports.handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') {
     return { statusCode: 200, headers: CORS_HEADERS, body: '' };
@@ -50,8 +72,8 @@ exports.handler = async (event) => {
   };
 
   try {
-    const fromIso = new Date(from + 'T00:00:00Z').toISOString();
-    const toIso = new Date(to + 'T23:59:59Z').toISOString();
+    const fromIso = chicagoWallTimeToUtc(from, '00:00').toISOString();
+    const toIso = chicagoWallTimeToUtc(to, '23:59').toISOString();
 
     // 'expired' holds are abandoned checkouts, not real appointments —
     // excluded entirely rather than shown as clutter.
