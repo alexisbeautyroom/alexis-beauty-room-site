@@ -1757,7 +1757,23 @@
   function openCompletePayment(uid){
     const b = findBooking(uid);
     const modal = document.getElementById('modal-content');
-    const serviceName = SLUG_TO_SERVICE[b.eventType] || b.title;
+    // b.title is the name(s) frozen onto this appointment at booking time —
+    // always trust that first, same rule as the Schedule list and Edit.
+    // Split it the same way Edit does, so (a) a multi-service appointment
+    // ("Gel Manicure, Soak Off") actually gets its checkboxes pre-checked
+    // instead of none matching a comma-joined string, and (b) a service
+    // that's since been renamed or removed from the catalog doesn't just
+    // vanish — it falls into "Other" with its old name and the leftover
+    // price, instead of silently zeroing the total (which was flipping
+    // Complete Payment into offering a bogus refund).
+    const storedServiceName = b.title || SLUG_TO_SERVICE[b.eventType] || '';
+    const existingNames = String(storedServiceName || '').split(',').map(s => s.trim()).filter(Boolean);
+    const knownExistingNames = existingNames.filter(n => SERVICES.some(s => s.name === n));
+    const unknownExistingNames = existingNames.filter(n => !SERVICES.some(s => s.name === n));
+    const hasUnknown = unknownExistingNames.length > 0;
+    const knownSum = SERVICES.filter(s => knownExistingNames.includes(s.name)).reduce((sum, s) => sum + s.price, 0);
+    const customAmount = hasUnknown ? Math.max(0, (b.totalPrice || 0) - knownSum) : 0;
+    const customLabel = unknownExistingNames.join(', ');
     modal.innerHTML = `
       <h2>Complete Payment</h2>
       <div class="sub">${b.attendeeName} · ${new Date(b.start).toLocaleDateString('en-US',{month:'short', day:'numeric'})} at ${new Date(b.start).toLocaleTimeString('en-US',{hour:'numeric', minute:'2-digit'})}</div>
@@ -1771,12 +1787,12 @@
       <div class="field">
         <label>Service(s)</label>
         <div class="svc-checkbox-group" id="cp-svc-group">
-          ${SERVICES.map(s => `<label><input type="checkbox" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${s.name === serviceName ? 'checked' : ''} onchange="cpUpdateAmount('${uid}')"> ${s.name} — $${s.price}</label>`).join('')}
+          ${SERVICES.map(s => `<label><input type="checkbox" value="${s.name}" data-slug="${s.slug}" data-price="${s.price}" ${knownExistingNames.includes(s.name) ? 'checked' : ''} onchange="cpUpdateAmount('${uid}')"> ${s.name} — $${s.price}</label>`).join('')}
           <label class="custom-svc-row">
-            <input type="checkbox" id="cp-custom-check" onchange="cpToggleCustom('${uid}')">
+            <input type="checkbox" id="cp-custom-check" ${hasUnknown ? 'checked' : ''} onchange="cpToggleCustom('${uid}')">
             <span>Other:</span>
-            <input type="text" id="cp-custom-title" placeholder="Custom service" disabled oninput="cpUpdateAmount('${uid}')">
-            <input type="number" id="cp-custom-price" placeholder="$0.00" step="0.01" disabled oninput="cpUpdateAmount('${uid}')">
+            <input type="text" id="cp-custom-title" placeholder="Custom service" value="${escapeAttr(customLabel)}" ${hasUnknown ? '' : 'disabled'} oninput="cpUpdateAmount('${uid}')">
+            <input type="number" id="cp-custom-price" placeholder="$0.00" step="0.01" value="${hasUnknown ? customAmount.toFixed(2) : ''}" ${hasUnknown ? '' : 'disabled'} oninput="cpUpdateAmount('${uid}')">
           </label>
         </div>
       </div>
