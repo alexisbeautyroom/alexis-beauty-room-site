@@ -1,24 +1,27 @@
-// Handles the Schedule tab's combined "Cancel / No-show" action.
+// Handles the Schedule tab's "Edit" and "Edit Completed" actions.
 //
 // Body: {
 //   appointmentId,
-//   reason,        // 'cancelled' | 'no_show'
-//   outcome,       // 'apply_fee' | 'refund'
-//   refundMethod   // only when outcome === 'refund':
-//                  // 'refund_card' | 'refund_cash' | 'refund_zelle' | 'refund_other'
+//   firstName, lastName, email,
+//   startTime,        // ISO string — the new date/time
+//   serviceSlug, serviceName,
+//   newPrice,
+//   notes,
+//   services          // array of service-name strings, for the payments log
+//                     // (only used if this edit ends up moving money)
 // }
 //
-// Site policy: the 50% deposit IS the cancellation/no-show fee — keeping
-// it needs no new charge, since it was already collected at booking. The
-// admin can still choose to refund it instead (her call, case by case).
-//
-// 'refund_card' actually refunds the original deposit charge in Stripe
-// (so it drops off stripe-transactions.js's live pull on its own, since
-// that only shows paid-and-not-refunded charges) and logs a matching
-// negative entry so Earnings reflects the refund. The other refund
-// options are log-only (money already handed back some other way) — the
-// original deposit charge keeps showing via the live pull, and this
-// negative manual entry nets it out to zero, which is the correct picture.
+// Rule locked in with the business owner:
+//  - If the appointment is NOT yet completed (pending/confirmed), this
+//    NEVER moves money — it only ever updates the stored total. The
+//    remainder is settled later, once, at Complete Payment.
+//  - If the appointment IS already completed (logged/cancelled/no_show),
+//    there's no future Complete Payment step left to catch a correction,
+//    so a price change here has to move money immediately: charge the
+//    saved card for more owed, or refund it if the new total is less than
+//    what's already been collected. Same admin_action metadata tagging as
+//    complete-payment.js, for the same reason (avoid double-counting in
+//    the live Stripe pull).
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -61,9 +64,9 @@ exports.handler = async (event) => {
 
   try {
     const body = JSON.parse(event.body || '{}');
-    const { appointmentId, reason, outcome, refundMethod } = body;
-    if (!appointmentId || !['cancelled', 'no_show'].includes(reason) || !['apply_fee', 'refund'].includes(outcome)) {
-      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing or invalid fields' }) };
+    const { appointmentId, firstName, lastName, email, startTime, serviceSlug, serviceName, newPrice, notes, services, idempotencyKey } = body;
+    if (!appointmentId) {
+      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing appointmentId' }) };
     }
 
     const apptRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}&select=*`, { headers: sbHeaders });
@@ -72,61 +75,132 @@ exports.handler = async (event) => {
       return { statusCode: 404, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Appointment not found' }) };
     }
     const appt = apptRows[0];
+    const isCompleted = ['logged', 'cancelled', 'no_show'].includes(appt.status);
 
-    // What's actually been collected so far (normally just the deposit,
-    // but computed the same robust way as everywhere else).
-    const payRes = await fetch(`${SUPABASE_URL}/rest/v1/payments?appointment_id=eq.${appointmentId}&select=amount`, { headers: sbHeaders });
-    const payRows = await payRes.json();
-    const loggedSum = (payRes.ok && Array.isArray(payRows)) ? payRows.reduce((s, r) => s + Number(r.amount || 0), 0) : 0;
-    const collected = Math.round((Number(appt.deposit_amount || 0) + loggedSum) * 100) / 100;
+    const updateFields = {};
+    if (firstName !== undefined) updateFields.client_first_name = firstName;
+    if (lastName !== undefined) updateFields.client_last_name = lastName;
+    if (email !== undefined) updateFields.client_email = email;
+    if (startTime !== undefined) updateFields.start_time = startTime;
+    if (serviceSlug !== undefined) updateFields.service_slug = serviceSlug;
+    if (serviceName !== undefined) updateFields.service_name = serviceName;
+    if (notes !== undefined) updateFields.notes = notes;
 
-    if (outcome === 'refund' && collected > 0) {
-      if (refundMethod === 'refund_card') {
-        if (!STRIPE_SECRET_KEY) throw new Error('Server is missing STRIPE_SECRET_KEY');
-        if (!appt.stripe_payment_intent_id) throw new Error("This appointment has no stored deposit charge to refund — refund it directly in Stripe, then mark this cancelled/no-show manually.");
+    let chargeResult = null; // { amount, direction, last4 } — only set if money actually moved
 
-        const refundParams = new URLSearchParams({
-          payment_intent: appt.stripe_payment_intent_id,
-          amount: String(Math.round(collected * 100)),
-          'metadata[source]': 'admin_action',
-          'metadata[appointment_id]': appointmentId
-        });
-        const refundRes = await fetch('https://api.stripe.com/v1/refunds', {
-          method: 'POST',
-          headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: refundParams.toString()
-        });
-        const refundData = await refundRes.json();
-        if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
+    if (newPrice !== undefined && Number(newPrice) !== Number(appt.total_price)) {
+      if (!isCompleted) {
+        // Not yet completed — total changes, nothing is charged or
+        // refunded. The new remainder just gets settled once, later, at
+        // Complete Payment.
+        updateFields.total_price = newPrice;
+      } else {
+        // Already completed — figure out what's actually been collected
+        // (deposit + anything logged against this appointment since), then
+        // charge or refund the difference against the saved card right now.
+        const payRes = await fetch(`${SUPABASE_URL}/rest/v1/payments?appointment_id=eq.${appointmentId}&select=amount`, { headers: sbHeaders });
+        const payRows = await payRes.json();
+        const loggedSum = (payRes.ok && Array.isArray(payRows)) ? payRows.reduce((s, r) => s + Number(r.amount || 0), 0) : 0;
+        const collected = Number(appt.deposit_amount || 0) + loggedSum;
+        const remainderAfter = Math.round((Number(newPrice) - collected) * 100) / 100;
+
+        if (remainderAfter !== 0) {
+          if (!STRIPE_SECRET_KEY) throw new Error('Server is missing STRIPE_SECRET_KEY');
+          if (!appt.stripe_customer_id) throw new Error('This client has no card on file — settle this correction manually.');
+
+          const serviceLabel = Array.isArray(services) && services.length ? services.join(', ') : (serviceName || appt.service_name);
+
+          if (remainderAfter > 0) {
+            const pmRes = await fetch(`https://api.stripe.com/v1/payment_methods?customer=${appt.stripe_customer_id}&type=card&limit=1`, {
+              headers: { Authorization: stripeAuth }
+            });
+            const pmData = await pmRes.json();
+            const pm = pmRes.ok && pmData.data && pmData.data[0];
+            if (!pm) throw new Error('No saved card found for this client.');
+
+            const piParams = new URLSearchParams({
+              amount: String(Math.round(remainderAfter * 100)),
+              currency: 'usd',
+              customer: appt.stripe_customer_id,
+              payment_method: pm.id,
+              off_session: 'true',
+              confirm: 'true',
+              description: `Edit correction — ${serviceLabel}`,
+              'metadata[source]': 'admin_action',
+              'metadata[appointment_id]': appointmentId
+            });
+            // This correction can legitimately happen more than once on the
+            // same appointment over time, so (unlike the other functions)
+            // we can't use a key based on appointmentId alone — that would
+            // wrongly block a real second correction. The admin page
+            // generates a fresh key per button click and sends it through,
+            // so only an actual retry of THIS specific click reuses it.
+            const chargeIdemKey = idempotencyKey ? `edit-charge-${idempotencyKey}` : `edit-charge-${appointmentId}-${Date.now()}`;
+            const piRes = await fetch('https://api.stripe.com/v1/payment_intents', {
+              method: 'POST',
+              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': chargeIdemKey },
+              body: piParams.toString()
+            });
+            const piData = await piRes.json();
+            if (!piRes.ok) throw new Error((piData.error && piData.error.message) || 'Card charge failed');
+            chargeResult = { amount: remainderAfter, direction: 'charge', last4: pm.card.last4 };
+          } else {
+            const refundAmt = Math.abs(remainderAfter);
+            if (!appt.stripe_payment_intent_id) throw new Error("This appointment has no stored deposit charge to refund — settle this correction manually in Stripe.");
+            const refundParams = new URLSearchParams({
+              payment_intent: appt.stripe_payment_intent_id,
+              amount: String(Math.round(refundAmt * 100)),
+              'metadata[source]': 'admin_action',
+              'metadata[appointment_id]': appointmentId
+            });
+            const refundIdemKey = idempotencyKey ? `edit-refund-${idempotencyKey}` : `edit-refund-${appointmentId}-${Date.now()}`;
+            const refundRes = await fetch('https://api.stripe.com/v1/refunds', {
+              method: 'POST',
+              headers: { Authorization: stripeAuth, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': refundIdemKey },
+              body: refundParams.toString()
+            });
+            const refundData = await refundRes.json();
+            if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
+            chargeResult = { amount: refundAmt, direction: 'refund' };
+          }
+
+          const payLogRes = await fetch(`${SUPABASE_URL}/rest/v1/payments`, {
+            method: 'POST',
+            headers: sbHeaders,
+            body: JSON.stringify({
+              date: appt.start_time.slice(0, 10),
+              first_name: appt.client_first_name,
+              last_name: appt.client_last_name,
+              services: Array.isArray(services) && services.length ? services : [appt.service_name],
+              amount: chargeResult.direction === 'charge' ? chargeResult.amount : -chargeResult.amount,
+              method: 'card',
+              appointment_id: appointmentId
+            })
+          });
+          if (!payLogRes.ok) throw new Error('The card was charged/refunded, but logging it failed — record it manually.');
+        }
+        updateFields.total_price = newPrice;
       }
-
-      const loggedMethod = refundMethod === 'refund_cash' ? 'cash' : refundMethod === 'refund_zelle' ? 'zelle' : 'card';
-      const payLogRes = await fetch(`${SUPABASE_URL}/rest/v1/payments`, {
-        method: 'POST',
-        headers: sbHeaders,
-        body: JSON.stringify({
-          date: appt.start_time.slice(0, 10),
-          first_name: appt.client_first_name,
-          last_name: appt.client_last_name,
-          services: [appt.service_name],
-          amount: -collected,
-          method: loggedMethod,
-          appointment_id: appointmentId
-        })
-      });
-      if (!payLogRes.ok) throw new Error('The refund went through, but logging it failed — record it manually.');
     }
-    // outcome === 'apply_fee': nothing to log — the deposit charge already
-    // shows up on its own via stripe-transactions.js's live Stripe pull.
 
-    const updateRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
-      method: 'PATCH',
-      headers: sbHeaders,
-      body: JSON.stringify({ status: reason })
-    });
-    if (!updateRes.ok) throw new Error('The outcome was recorded, but updating the appointment status failed.');
+    if (Object.keys(updateFields).length > 0) {
+      const updateRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
+        method: 'PATCH',
+        headers: sbHeaders,
+        body: JSON.stringify(updateFields)
+      });
+      if (!updateRes.ok) {
+        const updateErr = await updateRes.json().catch(() => ({}));
+        // A time-change can collide with another booking — surface the
+        // exclusion-constraint violation cleanly, same as create-appointment.js.
+        if (updateErr.code === '23P01') {
+          return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'That new time overlaps another appointment. Please pick a different time.' }) };
+        }
+        throw new Error(updateErr.message || 'Failed to update appointment');
+      }
+    }
 
-    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true }) };
+    return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, chargeResult }) };
   } catch (err) {
     return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
   }
