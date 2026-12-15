@@ -169,9 +169,33 @@ exports.handler = async (event) => {
           } else {
             const refundAmt = Math.abs(remainderAfter);
             if (!appt.stripe_payment_intent_id) throw new Error("This appointment has no stored deposit charge to refund — settle this correction manually in Stripe.");
+
+            // appt.stripe_payment_intent_id is always the ORIGINAL deposit
+            // charge. If "collected" above includes money from a SEPARATE
+            // charge too (a real card charge via Complete Payment, or an
+            // earlier Edit correction), that extra amount isn't sitting on
+            // this charge at all — asking Stripe to refund more than this
+            // one charge actually holds gets rejected outright. Check what
+            // this charge can actually give back first, so a shortfall is
+            // refunded as far as it can go with a clear message, instead of
+            // the whole correction failing on a confusing Stripe error.
+            const piCheckRes = await fetch(`https://api.stripe.com/v1/payment_intents/${appt.stripe_payment_intent_id}?expand[]=latest_charge`, {
+              headers: { Authorization: stripeAuth }
+            });
+            const piCheckData = await piCheckRes.json();
+            if (!piCheckRes.ok) throw new Error((piCheckData.error && piCheckData.error.message) || "Couldn't verify the original charge before refunding.");
+            const latestCharge = piCheckData.latest_charge;
+            const refundableCents = latestCharge ? Math.max(0, (latestCharge.amount || 0) - (latestCharge.amount_refunded || 0)) : 0;
+            const desiredCents = Math.round(refundAmt * 100);
+
+            if (refundableCents <= 0) {
+              throw new Error(`This client's original deposit charge has already been fully refunded — the $${refundAmt.toFixed(2)} difference was collected through a separate charge and needs to be settled manually.`);
+            }
+
+            const actualRefundCents = Math.min(desiredCents, refundableCents);
             const refundParams = new URLSearchParams({
               payment_intent: appt.stripe_payment_intent_id,
-              amount: String(Math.round(refundAmt * 100)),
+              amount: String(actualRefundCents),
               'metadata[source]': 'admin_action',
               'metadata[appointment_id]': appointmentId
             });
@@ -183,7 +207,12 @@ exports.handler = async (event) => {
             });
             const refundData = await refundRes.json();
             if (!refundRes.ok) throw new Error((refundData.error && refundData.error.message) || 'Refund failed');
-            chargeResult = { amount: refundAmt, direction: 'refund' };
+            const actualRefundAmt = actualRefundCents / 100;
+            chargeResult = {
+              amount: actualRefundAmt,
+              direction: 'refund',
+              shortfall: actualRefundCents < desiredCents ? Math.round((desiredCents - actualRefundCents)) / 100 : 0
+            };
           }
 
           const payLogRes = await fetch(`${SUPABASE_URL}/rest/v1/payments`, {
