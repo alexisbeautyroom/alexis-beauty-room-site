@@ -256,6 +256,8 @@
   .cal-modal-head span{ font-family:'Fraunces',serif; font-size:17px; }
   .cal-nav{ background:none; border:1px solid var(--line); width:30px; height:30px; cursor:pointer; color:var(--ink); font-size:14px; }
   .cal-nav:hover{ border-color:var(--gold); }
+  .cal-nav:disabled{ opacity:0.3; cursor:not-allowed; }
+  .cal-nav:disabled:hover{ border-color:var(--line); }
   .cal-dow-row{ display:grid; grid-template-columns:repeat(7,1fr); text-align:center; font-size:11px; color:var(--ink-soft); margin-bottom:6px; }
   .cal-modal-grid{ display:grid; grid-template-columns:repeat(7,1fr); gap:4px; }
   .cal-day{
@@ -471,9 +473,7 @@
         <a href="#services" class="btn btn-line">View Services</a>
       </div>
       <div class="hero-meta">
-        <div><b>Thu</b>12pm – 4:30pm</div>
-        <div><b>Fri – Sat</b>8am – 4:30pm</div>
-        <div><b>Sun</b>8am – 12pm</div>
+        <div id="hours-hero-list" style="display:contents;"></div>
         <div><b>Deposit</b>50% required per service</div>
       </div>
     </div>
@@ -521,7 +521,7 @@
 
       <!-- STEP 2: DATE & TIME -->
       <div class="wiz-panel" data-panel="2" hidden>
-        <p class="wiz-hint">Available Thursday–Sunday only. First slot is the studio's opening time; 4:30pm is the last appointment.</p>
+        <p class="wiz-hint">Only days we're currently open for booking are shown below.</p>
         <div class="date-grid" id="date-grid"></div>
         <div id="time-section" hidden>
           <p class="wiz-hint" style="margin-top:22px;">Times for <b id="chosen-date-label"></b></p>
@@ -541,7 +541,7 @@
             <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
           </div>
           <div class="cal-modal-grid" id="cal-modal-grid"></div>
-          <p class="wiz-hint" style="margin-top:14px;">Only Thursday–Sunday are bookable days.</p>
+          <p class="wiz-hint" style="margin-top:14px;">Only days we're currently open for booking can be selected.</p>
           <button type="button" class="btn btn-line" id="cal-modal-close" style="margin-top:14px; width:100%;">Cancel</button>
         </div>
       </div>
@@ -853,15 +853,9 @@
           <p>alexisbeautyroom0@gmail.com</p>
         </div>
         <div class="info-block">
-          <span class="eyebrow">Hours — Effective Aug 31</span>
-          <table class="hours-table">
-            <tr><td>Monday – Wednesday</td><td>Closed</td></tr>
-            <tr><td>Thursday</td><td>12pm – 4:30pm</td></tr>
-            <tr><td>Friday</td><td>8am – 4:30pm</td></tr>
-            <tr><td>Saturday</td><td>8am – 4:30pm</td></tr>
-            <tr><td>Sunday</td><td>8am – 12pm</td></tr>
-          </table>
-          <p style="font-size:12.5px; margin-top:10px;">Listed time is the first available appointment; 4:30pm is the last scheduled client. No after‑hours appointments.</p>
+          <span class="eyebrow">Hours</span>
+          <table class="hours-table" id="hours-table-body"></table>
+          <p style="font-size:12.5px; margin-top:10px;">Listed start time is the first available appointment; the listed end time is when the last client is scheduled by. No after‑hours appointments.</p>
         </div>
       </div>
       <div class="map-frame" style="padding:0; overflow:hidden;">
@@ -914,16 +908,134 @@
   // hard-coded list here anymore.
   let SERVICES = { mani: [], pedi: [] };
 
-  // Studio hours by weekday (0=Sun...6=Sat). Only Thu(4), Fri(5), Sat(6), Sun(0) are open.
-  // NOTE: this is only used to decide which weekday buttons to *show* in the quick-pick
-  // date grid. The real source of truth for what's actually bookable is Cal.com itself,
-  // fetched live in renderTimeGrid() below.
-  const STUDIO_HOURS = {
-    4: { start: "12:00", label: "Thu" },
-    5: { start: "8:00",  label: "Fri" },
-    6: { start: "8:00",  label: "Sat" },
-    0: { start: "8:00",  label: "Sun" }
-  };
+  // Dates the owner has blocked off (vacation, holidays, etc.), loaded
+  // fresh from Supabase alongside the services list — see loadBlockedDates()
+  // below. Stored as "YYYY-MM-DD" strings for quick lookup against the
+  // calendar's local-time day cells.
+  let BLOCKED_DATES = new Set();
+
+  // Studio hours by weekday (0=Sun...6=Sat), loaded live from the
+  // weekly_hours table (editable from the admin Availability tab) — see
+  // loadWeeklyHours() below. Only open days get a key here, so existing
+  // `if (STUDIO_HOURS[d.getDay()])` checks elsewhere keep working as-is.
+  // NOTE: this is only used to decide which weekday buttons to *show* in the
+  // quick-pick date grid. The real source of truth for what's actually
+  // bookable is get-availability.js, fetched live in renderTimeGrid() below.
+  let STUDIO_HOURS = {};
+
+  const DOW_ABBR = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const DOW_FULL = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+
+  function formatTimeLabel(t){
+    if (!t) return '';
+    const [hStr, mStr] = t.split(':');
+    let h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    const ampm = h >= 12 ? 'pm' : 'am';
+    let h12 = h % 12; if (h12 === 0) h12 = 12;
+    return m === 0 ? `${h12}${ampm}` : `${h12}:${String(m).padStart(2,'0')}${ampm}`;
+  }
+
+  function blocksEqual(a, b){
+    const ab = a.blocks || [], bb = b.blocks || [];
+    if (ab.length !== bb.length) return false;
+    return ab.every((blk, i) => blk.start === bb[i].start && blk.end === bb[i].end);
+  }
+
+  function sameHours(a, b){
+    return blocksEqual(a, b);
+  }
+
+  // "8am-12pm, 2pm-6pm" for a day with multiple open blocks.
+  function formatBlocksLabel(blocks){
+    if (!blocks || !blocks.length) return 'Closed';
+    return blocks.map(b => `${formatTimeLabel(b.start)} – ${formatTimeLabel(b.end)}`).join(', ');
+  }
+
+  // Groups consecutive days (in the given display order) that share the
+  // same open/closed state and hours, so e.g. Friday and Saturday with
+  // identical hours show up as one "Fri – Sat" line instead of two.
+  function groupHoursByOrder(rowsByDow, order){
+    const ordered = order.map(dow => rowsByDow[dow]);
+    const groups = [];
+    let i = 0;
+    while (i < ordered.length){
+      let j = i;
+      while (j + 1 < ordered.length && sameHours(ordered[j+1], ordered[i])) j++;
+      groups.push({ fromDow: order[i], toDow: order[j], row: ordered[i] });
+      i = j + 1;
+    }
+    return groups;
+  }
+
+  async function loadWeeklyHours(){
+    try {
+      const res = await fetch('/.netlify/functions/weekly-hours');
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data)) throw new Error(data.error || 'Failed to load hours');
+
+      // Default every day to closed first, so a partially-seeded table
+      // (or a day missing from the response for any reason) can't leave a
+      // hole that crashes the grouping logic below — it just shows as
+      // closed instead.
+      const rowsByDow = {};
+      for (let i = 0; i < 7; i++) rowsByDow[i] = { dow: i, blocks: [] };
+      data.forEach(row => { if (row && typeof row.dow === 'number') rowsByDow[row.dow] = { dow: row.dow, blocks: Array.isArray(row.blocks) ? row.blocks : [] }; });
+
+      STUDIO_HOURS = {};
+      Object.values(rowsByDow).forEach(row => {
+        if (row.blocks.length) STUDIO_HOURS[row.dow] = { label: DOW_ABBR[row.dow] };
+      });
+
+      // Hero summary line — just the open days, Sun..Sat order.
+      const heroGroups = groupHoursByOrder(rowsByDow, [0,1,2,3,4,5,6]).filter(g => g.row.blocks.length);
+      const heroEl = document.getElementById('hours-hero-list');
+      if (heroEl){
+        heroEl.innerHTML = heroGroups.map(g => {
+          const label = g.fromDow === g.toDow ? DOW_ABBR[g.fromDow] : `${DOW_ABBR[g.fromDow]} – ${DOW_ABBR[g.toDow]}`;
+          return `<div><b>${label}</b>${formatBlocksLabel(g.row.blocks)}</div>`;
+        }).join('');
+      }
+
+      // Full hours table — Monday through Sunday, closed days included.
+      const tableGroups = groupHoursByOrder(rowsByDow, [1,2,3,4,5,6,0]);
+      const tableEl = document.getElementById('hours-table-body');
+      if (tableEl){
+        tableEl.innerHTML = tableGroups.map(g => {
+          const label = g.fromDow === g.toDow ? DOW_FULL[[1,2,3,4,5,6,0].indexOf(g.fromDow)] : `${DOW_FULL[[1,2,3,4,5,6,0].indexOf(g.fromDow)]} – ${DOW_FULL[[1,2,3,4,5,6,0].indexOf(g.toDow)]}`;
+          return `<tr><td>${label}</td><td>${formatBlocksLabel(g.row.blocks)}</td></tr>`;
+        }).join('');
+      }
+    } catch (err){
+      // Couldn't load hours — don't leave these sections blank. Not fatal
+      // either way: get-availability.js is still the real gate on what's
+      // actually bookable, this is purely a display fallback.
+      const heroEl = document.getElementById('hours-hero-list');
+      if (heroEl && !heroEl.innerHTML) heroEl.innerHTML = `<div><b>Hours</b>Please call or text us for current hours.</div>`;
+      const tableEl = document.getElementById('hours-table-body');
+      if (tableEl && !tableEl.innerHTML) tableEl.innerHTML = `<tr><td colspan="2">Please call or text us for current hours.</td></tr>`;
+    }
+  }
+
+  let SITE_PAUSED = false;
+
+  async function loadSiteSettings(){
+    try {
+      const res = await fetch('/.netlify/functions/site-settings');
+      const data = await res.json();
+      if (res.ok && data.bookingPaused) {
+        SITE_PAUSED = true;
+        const wizard = document.getElementById('booking-wizard');
+        if (wizard){
+          wizard.innerHTML = `<div class="wiz-hint" style="padding:36px 0; text-align:center; font-size:15px;">${escapeHtml(data.message || "Online booking is temporarily paused — please call or text us to book.")}</div>`;
+        }
+      }
+    } catch (err){
+      // Non-fatal — if this check fails, booking just proceeds as normal;
+      // get-availability.js and create-appointment.js still enforce the
+      // pause server-side either way.
+    }
+  }
 
   let wizState = { category: "mani", service: null, date: null, time: null, timeISO: null };
   let currentWizStep = 1;
@@ -941,6 +1053,27 @@
       return;
     }
     renderServiceList();
+  }
+
+  async function loadBlockedDates(){
+    try {
+      const res = await fetch('/.netlify/functions/blocked-dates');
+      const data = await res.json();
+      if (res.ok && Array.isArray(data)) {
+        // Only a FULL-DAY block takes the whole day off the quick-pick grid
+        // and calendar. A date with just a few hours blocked (fullDay:
+        // false) stays selectable here — get-availability.js is what
+        // actually excludes those specific hours from the time-slot list.
+        BLOCKED_DATES = new Set(data.filter(row => row.fullDay !== false).map(row => row.date));
+        // Dates load async, after the quick-pick grid's first render — redraw
+        // it now so a blocked day doesn't briefly show up as bookable.
+        renderDateGrid();
+      }
+    } catch (err) {
+      // Non-fatal — if this fails, blocked days just won't be greyed out
+      // client-side; get-availability.js and create-appointment.js still
+      // enforce it server-side either way.
+    }
   }
 
   function escapeHtml(s){
@@ -981,12 +1114,17 @@
     const grid = document.getElementById('date-grid');
     grid.innerHTML = "";
     const today = new Date();
+    const maxDate = getBookingWindowMaxDate();
     let quickDates = [], i = 0;
     while (quickDates.length < 8 && i < 40){
-      const d = new Date(today);
-      d.setDate(today.getDate() + i);
+      // Built at local midnight (no leftover time-of-day from "today") so
+      // this compares cleanly against maxDate, which is also midnight —
+      // otherwise the last valid day of the window could get excluded by
+      // a few hours' difference depending on what time "now" happens to be.
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
       i++;
-      if (STUDIO_HOURS[d.getDay()]) quickDates.push(d);
+      if (d > maxDate) break; // don't quick-pick a date beyond the 4-week online window
+      if (STUDIO_HOURS[d.getDay()] && !BLOCKED_DATES.has(formatDateYMD(d))) quickDates.push(d);
     }
     const isOtherSelected = wizState.date && !quickDates.some(d => d.toDateString() === wizState.date.toDateString());
 
@@ -1017,6 +1155,38 @@
   // ===== "Other date" calendar modal =====
   let calViewDate = new Date();
 
+  // Online booking only opens 4 weeks out at a time, and that window rolls
+  // forward once a day at 7am Central — not at midnight, and not
+  // continuously — so a new day's slots don't quietly appear overnight.
+  // Booking further out than this still works, just by calling/texting the
+  // studio directly (the admin side has no such limit).
+  const BOOKING_WINDOW_DAYS = 28;
+  const BOOKING_WINDOW_ROLLOVER_HOUR = 7;
+
+  function getChicagoNowParts(){
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false
+    });
+    const parts = fmt.formatToParts(new Date());
+    const get = t => parseInt(parts.find(p => p.type === t).value, 10);
+    return { year: get('year'), month: get('month'), day: get('day'), hour: get('hour') === 24 ? 0 : get('hour') };
+  }
+
+  // The latest bookable calendar date, as a plain local Date (midnight) so
+  // it compares directly against the calendar cells below, which are also
+  // built as plain local Dates — same simplification already used for
+  // "today" elsewhere in this file.
+  function getBookingWindowMaxDate(){
+    const p = getChicagoNowParts();
+    let effectiveDay = new Date(Date.UTC(p.year, p.month - 1, p.day));
+    if (p.hour < BOOKING_WINDOW_ROLLOVER_HOUR) effectiveDay.setUTCDate(effectiveDay.getUTCDate() - 1);
+    const maxDate = new Date(effectiveDay);
+    maxDate.setUTCDate(maxDate.getUTCDate() + BOOKING_WINDOW_DAYS);
+    // Rebuild as a local-time midnight Date carrying the same Y/M/D, so it
+    // compares cleanly against the calendar's local-time day cells.
+    return new Date(maxDate.getUTCFullYear(), maxDate.getUTCMonth(), maxDate.getUTCDate());
+  }
+
   function openCalModal(){
     calViewDate = wizState.date ? new Date(wizState.date) : new Date();
     calViewDate.setDate(1);
@@ -1035,6 +1205,7 @@
     const firstDow = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month+1, 0).getDate();
     const today = new Date(); today.setHours(0,0,0,0);
+    const maxDate = getBookingWindowMaxDate();
 
     for (let i = 0; i < firstDow; i++){
       const empty = document.createElement('div');
@@ -1046,10 +1217,14 @@
       const cell = document.createElement('div');
       const isOpenDay = !!STUDIO_HOURS[d.getDay()];
       const isPast = d < today;
+      const isTooFar = d > maxDate;
+      const isBlocked = BLOCKED_DATES.has(formatDateYMD(d));
       const isSelected = wizState.date && wizState.date.toDateString() === d.toDateString();
-      cell.className = "cal-day" + (!isOpenDay || isPast ? " disabled" : "") + (isSelected ? " selected" : "");
+      cell.className = "cal-day" + (!isOpenDay || isPast || isTooFar || isBlocked ? " disabled" : "") + (isSelected ? " selected" : "");
       cell.textContent = day;
-      if (isOpenDay && !isPast){
+      if (isBlocked) cell.title = "Not available for booking.";
+      else if (isTooFar) cell.title = "Online booking only opens 4 weeks out — call or text us to book further ahead.";
+      if (isOpenDay && !isPast && !isTooFar && !isBlocked){
         cell.addEventListener('click', () => {
           wizState.date = d;
           wizState.time = null;
@@ -1061,6 +1236,12 @@
       }
       grid.appendChild(cell);
     }
+
+    // Stop the "next month" arrow once every remaining day in the next
+    // month would be beyond the window anyway, so customers don't wander
+    // into a wall of disabled days.
+    const firstOfNextMonth = new Date(year, month + 1, 1);
+    document.getElementById('cal-next').disabled = firstOfNextMonth > maxDate;
   }
   document.getElementById('cal-prev').addEventListener('click', () => {
     calViewDate.setMonth(calViewDate.getMonth() - 1);
@@ -1337,9 +1518,16 @@
       `<div class="cs-row"><span>All set! Your appointment and deposit are confirmed — see you then.</span></div>`;
   }
 
-  loadServices();
-  renderDateGrid();
-  showWizStep(1);
+  // Both fetches run in parallel, but renderDateGrid() needs STUDIO_HOURS
+  // (populated by loadWeeklyHours) to already be filled in before its first
+  // render — otherwise every day would briefly look closed. Wait for both.
+  Promise.all([loadWeeklyHours(), loadSiteSettings()]).then(() => {
+    if (SITE_PAUSED) return; // booking-wizard's content was already replaced with a notice
+    loadServices();
+    loadBlockedDates();
+    renderDateGrid();
+    showWizStep(1);
+  });
 
   // FAQ accordion
   document.querySelectorAll('.faq-item').forEach(item => {
