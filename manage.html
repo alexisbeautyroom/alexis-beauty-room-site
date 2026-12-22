@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Manage Your Appointment — Alexis Beauty Room</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Work+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#2B241C;
+    --ink-soft:#5B5044;
+    --gold:#AD8752;
+    --gold-deep:#8A6A3C;
+    --blush:#E7C9BC;
+    --line:#E2D3B8;
+    --white:#FFFDF9;
+    --red:#B3433F;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; background:var(--white); color:var(--ink);
+    font-family:'Work Sans', sans-serif; font-size:15px; line-height:1.55;
+  }
+  .wrap{ max-width:520px; margin:0 auto; padding:48px 24px 80px; }
+  h1{ font-family:'Fraunces', serif; font-weight:500; font-size:28px; margin:0 0 6px; }
+  .eyebrow{ font-size:11px; letter-spacing:0.16em; text-transform:uppercase; color:var(--gold-deep); }
+  .card{ border:1px solid var(--line); background:var(--white); padding:24px; margin-top:24px; }
+  .card h2{ font-family:'Fraunces', serif; font-weight:500; font-size:19px; margin:0 0 10px; }
+  .row{ display:flex; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); font-size:14px; }
+  .row:last-child{ border-bottom:none; }
+  .row b{ font-weight:500; }
+  .note{ font-size:13px; color:var(--ink-soft); margin-top:14px; }
+  .btn{
+    display:inline-block; width:100%; text-align:center; padding:13px 18px; margin-top:18px;
+    border:1px solid var(--ink); background:var(--ink); color:var(--white);
+    font-family:'Work Sans', sans-serif; font-size:14px; font-weight:500; cursor:pointer;
+    text-decoration:none;
+  }
+  .btn.danger{ background:var(--red); border-color:var(--red); }
+  .btn.line{ background:transparent; color:var(--ink); }
+  .btn:disabled{ opacity:0.5; cursor:default; }
+  a{ color:var(--gold-deep); }
+  .status-msg{ padding:16px; border:1px solid var(--line); background:#FBF6EE; font-size:14px; }
+  .loading{ color:var(--ink-soft); font-size:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow">Alexis Beauty Room</span>
+  <h1>Your Appointment</h1>
+  <div id="content"><p class="loading">Loading your appointment…</p></div>
+</div>
+
+<script>
+  function getToken(){
+    const params = new URLSearchParams(window.location.search);
+    return params.get('token');
+  }
+  function fmtDollars(n){ return '$' + Number(n || 0).toFixed(2); }
+  function escapeHtml(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  async function load(){
+    const content = document.getElementById('content');
+    const token = getToken();
+    if (!token){
+      content.innerHTML = '<div class="status-msg">This link is missing its appointment token. Please use the link from your confirmation or reminder email.</div>';
+      return;
+    }
+    try {
+      const res = await fetch('/.netlify/functions/get-appointment-by-token?token=' + encodeURIComponent(token));
+      const data = await res.json();
+      if (!res.ok) {
+        content.innerHTML = `<div class="status-msg">${escapeHtml(data.error || "We couldn't find that appointment.")}</div>`;
+        return;
+      }
+      render(data, token);
+    } catch (err){
+      content.innerHTML = '<div class="status-msg">Something went wrong loading your appointment. Please try again in a moment.</div>';
+    }
+  }
+
+  function render(appt, token){
+    const content = document.getElementById('content');
+    const when = new Date(appt.startTime).toLocaleString('en-US', {
+      timeZone: 'America/Chicago', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+
+    if (appt.status !== 'confirmed'){
+      const statusLabel = { cancelled: 'cancelled', no_show: 'marked as a no-show', logged: 'completed', pending: 'still being finalized', expired: 'expired' }[appt.status] || appt.status;
+      content.innerHTML = `
+        <div class="card">
+          <h2>${escapeHtml(appt.serviceName)}</h2>
+          <div class="row"><span>Date &amp; time</span><b>${when}</b></div>
+          <div class="row"><span>Status</span><b>This appointment has been ${escapeHtml(statusLabel)}</b></div>
+        </div>
+      `;
+      return;
+    }
+
+    const balance = Math.max(0, Number(appt.totalPrice) - Number(appt.depositAmount));
+    let actionHtml;
+    if (appt.canSelfCancel){
+      actionHtml = `
+        <p class="note">Thinking of a different time instead? Please check the site for an open slot before cancelling this one — you're welcome to book a new appointment any time.</p>
+        <button class="btn danger" id="cancel-btn" onclick="doCancel('${token}')">Cancel My Appointment</button>
+      `;
+    } else {
+      actionHtml = `<p class="note">This is within our 36-hour cancellation window, so it can't be cancelled online. Please <a href="https://www.instagram.com/alexisbeautyroom" target="_blank" rel="noopener">message us on Instagram</a> or call/text us directly — we may be able to adjust it or waive the fee depending on the situation.</p>`;
+    }
+
+    content.innerHTML = `
+      <div class="card">
+        <h2>${escapeHtml(appt.serviceName)}</h2>
+        <div class="row"><span>Date &amp; time</span><b>${when}</b></div>
+        <div class="row"><span>Deposit paid</span><b>${fmtDollars(appt.depositAmount)}</b></div>
+        <div class="row"><span>Balance due at appointment</span><b>${fmtDollars(balance)}</b></div>
+        ${actionHtml}
+      </div>
+      <div id="result"></div>
+    `;
+  }
+
+  async function doCancel(token){
+    if (!confirm('Cancel this appointment and refund your deposit? This can\'t be undone.')) return;
+    const btn = document.getElementById('cancel-btn');
+    btn.disabled = true;
+    btn.textContent = 'Cancelling…';
+    try {
+      const res = await fetch('/.netlify/functions/self-cancel-appointment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not cancel this appointment.');
+      document.getElementById('result').innerHTML = `<div class="status-msg">Your appointment has been cancelled and ${fmtDollars(data.refunded)} has been refunded to your card. You'll also get an email confirming this.</div>`;
+      btn.remove();
+    } catch (err){
+      btn.disabled = false;
+      btn.textContent = 'Cancel My Appointment';
+      document.getElementById('result').innerHTML = `<div class="status-msg">${escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>
