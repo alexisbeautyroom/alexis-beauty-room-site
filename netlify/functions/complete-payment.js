@@ -27,6 +27,27 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
+const { sendEmail, fmtApptDateTime, money } = require('./notify-helpers');
+
+function receiptEmailHtml(appt, serviceLabel, finalTotal, depositPaid, justMoved) {
+  const movedLine = justMoved > 0
+    ? `<p>Charged today: <b>${money(justMoved)}</b></p>`
+    : justMoved < 0
+      ? `<p>Refunded today: <b>${money(Math.abs(justMoved))}</b></p>`
+      : '';
+  return `
+    <p>Hi ${appt.client_first_name || 'there'},</p>
+    <p>Thanks for visiting <b>Alexis Beauty Room</b>! Here's your receipt:</p>
+    <p><b>${serviceLabel}</b><br>${fmtApptDateTime(appt.start_time)}</p>
+    <p>
+      Total: <b>${money(finalTotal)}</b><br>
+      Deposit paid at booking: ${money(depositPaid)}
+    </p>
+    ${movedLine}
+    <p>We'd love to see you again soon!</p>
+  `;
+}
+
 // The payments table's `date` column is meant to be the Chicago-local
 // calendar date of the appointment, so it lines up with how Earnings groups
 // everything else by day. Slicing the raw UTC start_time instead would put
@@ -85,6 +106,23 @@ exports.handler = async (event) => {
     }
     const appt = apptRows[0];
     const serviceLabel = Array.isArray(services) && services.length ? services.join(', ') : appt.service_name;
+
+    // Don't just trust the admin page's own math for how much to move —
+    // recompute "collected" and the expected charge/refund independently
+    // from what's actually on file, and reject anything that doesn't line
+    // up (a stale page, a browser bug, or a fat-fingered edit to the
+    // amount field shouldn't be able to move the wrong amount of money).
+    // A couple cents of tolerance covers ordinary floating-point rounding.
+    const payCheckRes = await fetch(`${SUPABASE_URL}/rest/v1/payments?appointment_id=eq.${appointmentId}&select=amount`, { headers: sbHeaders });
+    const payCheckRows = await payCheckRes.json();
+    const loggedSoFar = (payCheckRes.ok && Array.isArray(payCheckRows)) ? payCheckRows.reduce((s, r) => s + Number(r.amount || 0), 0) : 0;
+    const collectedSoFar = Number(appt.deposit_amount || 0) + loggedSoFar;
+    const finalTotalToUse = finalTotal !== undefined && finalTotal !== null ? Number(finalTotal) : Number(appt.total_price || 0);
+    const expectedRemainder = Math.round((finalTotalToUse - collectedSoFar) * 100) / 100;
+    const expectedMode = expectedRemainder > 0 ? 'charge' : expectedRemainder < 0 ? 'refund' : null;
+    if (expectedMode && (mode !== expectedMode || Math.abs(Math.abs(expectedRemainder) - Number(amount)) > 0.01)) {
+      return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: `That doesn't match what's actually owed anymore ($${Math.abs(expectedRemainder).toFixed(2)} ${expectedMode}) — please refresh the Schedule and try again.` }) };
+    }
 
     // Claim this appointment BEFORE touching Stripe: the status flip only
     // succeeds if it's still 'confirmed'. This is what actually prevents a
@@ -230,6 +268,15 @@ exports.handler = async (event) => {
       const payErr = await payRes.json().catch(() => ({}));
       throw new Error(payErr.message || 'Payment went through, but logging it failed — record it manually.');
     }
+
+    // Best-effort completed-service receipt email. Everything above already
+    // succeeded (status flipped to 'logged', money moved and logged), so a
+    // down/misconfigured email provider must never surface as an error here.
+    await sendEmail(
+      appt.client_email,
+      'Your receipt — Alexis Beauty Room',
+      receiptEmailHtml(appt, serviceLabel, finalTotalToUse, appt.deposit_amount, loggedAmount)
+    );
 
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, last4, refundShortfall }) };
 

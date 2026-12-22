@@ -1,6 +1,24 @@
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
+const { sendEmail, fmtApptDateTime, money, manageLink } = require('./notify-helpers');
+
+function confirmationEmailHtml(appt) {
+  const balance = Math.max(0, Number(appt.total_price) - Number(appt.deposit_amount));
+  const link = manageLink(appt.manage_token);
+  return `
+    <p>Hi ${appt.client_first_name || 'there'},</p>
+    <p>Your appointment at <b>Alexis Beauty Room</b> is confirmed:</p>
+    <p>
+      <b>${appt.service_name}</b><br>
+      ${fmtApptDateTime(appt.start_time)}
+    </p>
+    <p>Deposit paid: <b>${money(appt.deposit_amount)}</b><br>
+    Remaining balance due at your appointment: <b>${money(balance)}</b></p>
+    ${link ? `<p>Need to make a change? <a href="${link}">View or cancel your appointment</a>. If you'd rather book a different time, please check the site for openings before cancelling this one.</p>` : `<p>Need to reschedule or cancel? Please give at least 36 hours' notice.</p>`}
+    <p>See you then!</p>
+  `;
+}
 
 exports.handler = async (event) => {
   try {
@@ -72,6 +90,13 @@ exports.handler = async (event) => {
     if (!res.ok || !Array.isArray(updated) || updated.length === 0) {
       return { statusCode: 410, body: JSON.stringify({ error: 'This hold has expired.' }) };
     }
+
+    // Best-effort booking-confirmed email. The booking is already confirmed
+    // in the database above either way, so a down/misconfigured email
+    // provider must never look like a failed payment to the client — await
+    // but never throw past this point.
+    const confirmedAppt = updated[0];
+    await sendEmail(confirmedAppt.client_email, 'Your appointment is confirmed — Alexis Beauty Room', confirmationEmailHtml(confirmedAppt));
 
     return { statusCode: 200, body: JSON.stringify({ ok: true }) };
   } catch (err) {

@@ -27,6 +27,8 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
+const { sendEmail, cancelNoticeCopy } = require('./notify-helpers');
+
 // The payments table's `date` column is meant to be the Chicago-local
 // calendar date of the appointment, so it lines up with how Earnings groups
 // everything else by day. Slicing the raw UTC start_time instead would put
@@ -183,6 +185,16 @@ exports.handler = async (event) => {
     }
     // outcome === 'apply_fee': nothing to log — the deposit charge already
     // shows up on its own via stripe-transactions.js's live Stripe pull.
+
+    // Best-effort cancellation/no-show notice — everything above already
+    // succeeded (status flipped, any refund processed/logged), so a down
+    // email provider must never turn this into an error for her.
+    const noticeText = cancelNoticeCopy(appt, reason, outcome, actualRefunded);
+    await sendEmail(
+      appt.client_email,
+      reason === 'cancelled' ? 'Your appointment has been cancelled — Alexis Beauty Room' : 'No-show recorded — Alexis Beauty Room',
+      `<p>Hi ${appt.client_first_name || 'there'},</p><p>${noticeText}</p>`
+    );
 
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, refunded: actualRefunded, shortfall }) };
 

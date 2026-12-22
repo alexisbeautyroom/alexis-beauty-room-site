@@ -270,7 +270,10 @@ exports.handler = async (event) => {
         client_email: email,
         client_phone: phone,
         status: 'pending',
-        expires_at: expiresAt.toISOString()
+        expires_at: expiresAt.toISOString(),
+        // Lets the client view/cancel this booking later from an emailed
+        // link, without an account — see manage.html / get-appointment-by-token.js.
+        manage_token: require('crypto').randomUUID()
       })
     });
 
