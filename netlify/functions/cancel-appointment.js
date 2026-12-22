@@ -27,7 +27,7 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
-const { sendEmail, cancelNoticeCopy } = require('./notify-helpers');
+const { sendEmail, cancelNoticeCopy, emailWrapper } = require('./notify-helpers');
 
 // The payments table's `date` column is meant to be the Chicago-local
 // calendar date of the appointment, so it lines up with how Earnings groups
@@ -193,7 +193,7 @@ exports.handler = async (event) => {
     await sendEmail(
       appt.client_email,
       reason === 'cancelled' ? 'Your appointment has been cancelled — Alexis Beauty Room' : 'No-show recorded — Alexis Beauty Room',
-      `<p>Hi ${appt.client_first_name || 'there'},</p><p>${noticeText}</p>`
+      emailWrapper(`<p>Hi ${appt.client_first_name || 'there'},</p><p>${noticeText}</p>`)
     );
 
     return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, refunded: actualRefunded, shortfall }) };

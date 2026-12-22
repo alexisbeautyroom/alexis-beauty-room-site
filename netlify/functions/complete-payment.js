@@ -27,7 +27,7 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
-const { sendEmail, fmtApptDateTime, money } = require('./notify-helpers');
+const { sendEmail, fmtApptDateTime, money, emailWrapper } = require('./notify-helpers');
 
 function receiptEmailHtml(appt, serviceLabel, finalTotal, depositPaid, justMoved) {
   const movedLine = justMoved > 0
@@ -35,9 +35,9 @@ function receiptEmailHtml(appt, serviceLabel, finalTotal, depositPaid, justMoved
     : justMoved < 0
       ? `<p>Refunded today: <b>${money(Math.abs(justMoved))}</b></p>`
       : '';
-  return `
+  return emailWrapper(`
     <p>Hi ${appt.client_first_name || 'there'},</p>
-    <p>Thanks for visiting <b>Alexis Beauty Room</b>! Here's your receipt:</p>
+    <p>Thanks for visiting! Here's your receipt:</p>
     <p><b>${serviceLabel}</b><br>${fmtApptDateTime(appt.start_time)}</p>
     <p>
       Total: <b>${money(finalTotal)}</b><br>
@@ -45,7 +45,7 @@ function receiptEmailHtml(appt, serviceLabel, finalTotal, depositPaid, justMoved
     </p>
     ${movedLine}
     <p>We'd love to see you again soon!</p>
-  `;
+  `);
 }
 
 // The payments table's `date` column is meant to be the Chicago-local

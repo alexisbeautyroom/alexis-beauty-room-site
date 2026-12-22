@@ -1,23 +1,24 @@
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY;
-const { sendEmail, fmtApptDateTime, money, manageLink } = require('./notify-helpers');
+const { sendEmail, fmtApptDateTime, money, manageLink, emailWrapper, emailButton, calendarButtonsHtml } = require('./notify-helpers');
 
 function confirmationEmailHtml(appt) {
   const balance = Math.max(0, Number(appt.total_price) - Number(appt.deposit_amount));
   const link = manageLink(appt.manage_token);
-  return `
+  return emailWrapper(`
     <p>Hi ${appt.client_first_name || 'there'},</p>
-    <p>Your appointment at <b>Alexis Beauty Room</b> is confirmed:</p>
+    <p>Your appointment is confirmed:</p>
     <p>
       <b>${appt.service_name}</b><br>
       ${fmtApptDateTime(appt.start_time)}
     </p>
     <p>Deposit paid: <b>${money(appt.deposit_amount)}</b><br>
     Remaining balance due at your appointment: <b>${money(balance)}</b></p>
-    ${link ? `<p>Need to make a change? <a href="${link}">View or cancel your appointment</a>. If you'd rather book a different time, please check the site for openings before cancelling this one.</p>` : `<p>Need to reschedule or cancel? Please give at least 36 hours' notice.</p>`}
+    ${calendarButtonsHtml(appt)}
+    ${link ? `<p style="margin-top:18px;">${emailButton(link, 'View or Cancel Appointment')}<br><span style="font-size:12.5px; color:#5B5044;">If you'd rather book a different time, please check the site for openings before cancelling this one.</span></p>` : `<p>Need to reschedule or cancel? Please give at least 36 hours' notice.</p>`}
     <p>See you then!</p>
-  `;
+  `);
 }
 
 exports.handler = async (event) => {

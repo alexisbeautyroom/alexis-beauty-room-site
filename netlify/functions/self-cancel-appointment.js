@@ -18,7 +18,7 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
-const { sendEmail, cancelNoticeCopy } = require('./notify-helpers');
+const { sendEmail, cancelNoticeCopy, emailWrapper } = require('./notify-helpers');
 
 function toChicagoDateStr(utcDate) {
   const dtf = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -148,7 +148,7 @@ exports.handler = async (event) => {
       // already succeeded either way, so a down email provider must never
       // surface as an error here.
       const noticeText = cancelNoticeCopy(appt, 'cancelled', 'refund', actualRefunded);
-      await sendEmail(appt.client_email, 'Your appointment has been cancelled — Alexis Beauty Room', `<p>Hi ${appt.client_first_name || 'there'},</p><p>${noticeText}</p>`);
+      await sendEmail(appt.client_email, 'Your appointment has been cancelled — Alexis Beauty Room', emailWrapper(`<p>Hi ${appt.client_first_name || 'there'},</p><p>${noticeText}</p>`));
 
       return { statusCode: 200, headers: CORS_HEADERS, body: JSON.stringify({ ok: true, refunded: actualRefunded }) };
     } catch (innerErr) {

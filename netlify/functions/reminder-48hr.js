@@ -10,17 +10,18 @@
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
-const { sendEmail, fmtApptDateTime, manageLink } = require('./notify-helpers');
+const { sendEmail, fmtApptDateTime, manageLink, emailWrapper, emailButton, calendarButtonsHtml } = require('./notify-helpers');
 
 function reminderEmailHtml(appt) {
   const link = manageLink(appt.manage_token);
-  return `
+  return emailWrapper(`
     <p>Hi ${appt.client_first_name || 'there'},</p>
-    <p>Just a reminder — your appointment at <b>Alexis Beauty Room</b> is coming up in about 2 days:</p>
+    <p>Just a reminder — your appointment is coming up in about 2 days:</p>
     <p><b>${appt.service_name}</b><br>${fmtApptDateTime(appt.start_time)}</p>
-    ${link ? `<p>Need to make a change? <a href="${link}">View or cancel your appointment</a>. If you'd rather book a different time, please check the site for openings before cancelling this one.</p>` : ''}
+    ${calendarButtonsHtml(appt)}
+    ${link ? `<p style="margin-top:18px;">${emailButton(link, 'View or Cancel Appointment')}<br><span style="font-size:12.5px; color:#5B5044;">If you'd rather book a different time, please check the site for openings before cancelling this one.</span></p>` : ''}
     <p>See you then!</p>
-  `;
+  `);
 }
 
 exports.handler = async () => {
@@ -37,7 +38,7 @@ exports.handler = async () => {
 
   try {
     const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/appointments?status=eq.confirmed&reminder_48h_sent_at=is.null&start_time=gte.${windowStart}&start_time=lte.${windowEnd}&select=id,client_first_name,client_email,service_name,start_time,manage_token`,
+      `${SUPABASE_URL}/rest/v1/appointments?status=eq.confirmed&reminder_48h_sent_at=is.null&start_time=gte.${windowStart}&start_time=lte.${windowEnd}&select=id,client_first_name,client_email,service_name,start_time,end_time,manage_token`,
       { headers: sbHeaders }
     );
     const rows = await res.json();

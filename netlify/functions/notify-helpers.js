@@ -100,6 +100,96 @@ function money(n) {
   return `$${Number(n || 0).toFixed(2)}`;
 }
 
+// The studio's physical address, as shown on the site's own Address
+// section — used for the email footer and for calendar invites/links.
+const STUDIO_ADDRESS = 'Salon Boutique, 1307 Ridge Rd., Room 136, Rockwall, TX 75087';
+
+// Wraps an email's inner content in simple, on-brand styling matching the
+// site's own colors (ink/gold/blush) and serif/sans pairing. Email clients
+// don't reliably load external fonts or <style> blocks, so everything here
+// is inline styles with web-safe font fallbacks (Georgia for the serif
+// headings, Arial for body text) rather than trying to pull in Fraunces/
+// Work Sans from Google Fonts.
+function emailWrapper(innerHtml) {
+  return `
+  <div style="background:#FFFDF9; padding:32px 16px;">
+    <div style="max-width:480px; margin:0 auto; background:#FFFFFF; border:1px solid #E2D3B8;">
+      <div style="background:#2B241C; padding:26px 28px; text-align:center;">
+        <div style="color:#E7C9BC; font-size:11px; letter-spacing:2px; text-transform:uppercase; font-family:Arial, Helvetica, sans-serif;">Rockwall, Texas</div>
+        <div style="color:#FFFDF9; font-size:23px; margin-top:6px; font-family:Georgia, 'Times New Roman', serif;">Alexis Beauty Room</div>
+      </div>
+      <div style="padding:28px 28px 8px; font-family:Arial, Helvetica, sans-serif; font-size:15px; line-height:1.6; color:#2B241C;">
+        ${innerHtml}
+      </div>
+      <div style="height:4px; background:#AD8752; margin-top:20px;"></div>
+      <div style="padding:16px 28px; font-family:Arial, Helvetica, sans-serif; font-size:11px; color:#5B5044; text-align:center;">
+        ${STUDIO_ADDRESS}
+      </div>
+    </div>
+  </div>`;
+}
+
+// A button-styled link for email (plain <a> with inline styles — email
+// clients won't run CSS classes or JS, so every visual has to be inline).
+function emailButton(href, label, variant) {
+  const bg = variant === 'danger' ? '#B3433F' : variant === 'line' ? '#FFFFFF' : '#2B241C';
+  const color = variant === 'line' ? '#2B241C' : '#FFFDF9';
+  const border = variant === 'line' ? 'border:1px solid #2B241C;' : '';
+  return `<a href="${href}" style="display:inline-block; padding:10px 16px; margin:4px 8px 4px 0; background:${bg}; color:${color}; ${border} text-decoration:none; font-family:Arial, Helvetica, sans-serif; font-size:13px; font-weight:bold;">${label}</a>`;
+}
+
+// YYYYMMDDTHHMMSSZ, the UTC timestamp form both Google Calendar's and the
+// .ics format's date fields want.
+function toIcsUtc(iso) {
+  return new Date(iso).toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+}
+
+function googleCalendarLink(appt) {
+  if (!appt.start_time || !appt.end_time) return null;
+  const params = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `${appt.service_name} — Alexis Beauty Room`,
+    dates: `${toIcsUtc(appt.start_time)}/${toIcsUtc(appt.end_time)}`,
+    location: STUDIO_ADDRESS,
+    details: 'Booked with Alexis Beauty Room.'
+  });
+  return `https://calendar.google.com/calendar/render?${params.toString()}`;
+}
+
+function outlookWebLink(appt) {
+  if (!appt.start_time || !appt.end_time) return null;
+  const params = new URLSearchParams({
+    path: '/calendar/action/compose',
+    rru: 'addevent',
+    subject: `${appt.service_name} — Alexis Beauty Room`,
+    startdt: new Date(appt.start_time).toISOString(),
+    enddt: new Date(appt.end_time).toISOString(),
+    location: STUDIO_ADDRESS,
+    body: 'Booked with Alexis Beauty Room.'
+  });
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${params.toString()}`;
+}
+
+// Apple Calendar (and anything else without a nice web template URL) opens
+// a downloaded .ics directly — served on demand by appointment-ics.js from
+// the same manage_token, so there's nothing to precompute here.
+function icsDownloadLink(token) {
+  if (!SITE_BASE_URL || !token) return null;
+  return `${SITE_BASE_URL.replace(/\/$/, '')}/.netlify/functions/appointment-ics?token=${encodeURIComponent(token)}`;
+}
+
+// The full "add to calendar" button row used in confirmation/reminder
+// emails. Returns '' (skips the row entirely) if SITE_BASE_URL isn't set
+// yet, since the Google/Outlook links still work without it but the .ics
+// link needs it — simplest to just wait for all three to be available.
+function calendarButtonsHtml(appt) {
+  const g = googleCalendarLink(appt);
+  const o = outlookWebLink(appt);
+  const ics = icsDownloadLink(appt.manage_token);
+  if (!g || !o || !ics) return '';
+  return `<div style="margin:16px 0 4px;">${emailButton(g, 'Google Calendar', 'line')}${emailButton(o, 'Outlook', 'line')}${emailButton(ics, 'Apple / Other (.ics)', 'line')}</div>`;
+}
+
 // The client-facing "manage your appointment" link, built from the
 // appointment's manage_token. Returns null (so callers can skip the
 // sentence entirely) if SITE_BASE_URL isn't set yet.
@@ -125,4 +215,7 @@ function cancelNoticeCopy(appt, reason, outcome, actualRefunded) {
     : `You were marked as a no-show for your ${when} appointment. Your ${money(actualRefunded)} deposit has been refunded.`;
 }
 
-module.exports = { sendEmail, sendText, toE164, fmtApptDateTime, money, manageLink, cancelNoticeCopy };
+module.exports = {
+  sendEmail, sendText, toE164, fmtApptDateTime, money, manageLink, cancelNoticeCopy,
+  emailWrapper, emailButton, calendarButtonsHtml, icsDownloadLink, STUDIO_ADDRESS
+};
