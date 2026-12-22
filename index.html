@@ -1226,7 +1226,7 @@
     let lastCat = null;
     buildGroups().filter(g => g.cat !== 'Add-on').forEach(g => {
       if (g.cat !== lastCat){
-        html += `<div class="cat-label">${g.cat === 'Mani' ? 'Hands' : 'Feet'}</div>`;
+        html += `<div class="cat-label">${g.cat === 'Mani' ? 'Mani' : 'Pedi'}</div>`;
         lastCat = g.cat;
       }
       if (g.items.length > 1){
@@ -1321,22 +1321,22 @@
 
     let html = '';
     if (maniBase){
-      html += `<div class="removal-section"><h3>Hands — ${escapeHtml(maniBase.name)}</h3>`;
+      html += `<div class="removal-section"><h3>Mani — ${escapeHtml(maniBase.name)}</h3>`;
       if (maniBase.standalone){
         html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
       } else if (maniBase.needsRemoval !== false){
         html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Mani', maniRemoval)}`;
       }
-      html += `</div><div class="cat-label">Hands add-ons</div><div id="addon-rows-mani"></div>`;
+      html += `</div><div class="cat-label">Mani add-ons</div><div id="addon-rows-mani"></div>`;
     }
     if (pediBase){
-      html += `<div class="removal-section" style="margin-top:${maniBase ? '26px' : '0'};"><h3>Feet — ${escapeHtml(pediBase.name)}</h3>`;
+      html += `<div class="removal-section" style="margin-top:${maniBase ? '26px' : '0'};"><h3>Pedi — ${escapeHtml(pediBase.name)}</h3>`;
       if (pediBase.standalone){
         html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
       } else if (pediBase.needsRemoval !== false){
         html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Pedi', pediRemoval)}`;
       }
-      html += `</div><div class="cat-label">Feet add-ons</div><div id="addon-rows-pedi"></div>`;
+      html += `</div><div class="cat-label">Pedi add-ons</div><div id="addon-rows-pedi"></div>`;
     }
     if (!maniBase && !pediBase){
       html = `<div class="wiz-hint">Go back and pick a mani or pedi service first — add-ons and removals are set up per side.</div>`;
@@ -1620,6 +1620,14 @@
       const health = document.getElementById('c-health').checked;
       const policy = document.getElementById('c-policy').checked;
       if (!name || !phone || !email){ alert("Please fill in your name, phone, and email."); return; }
+      // Catches a typo'd/incomplete email or phone before booking — without
+      // this, something like "a" for an email passes right through (it's
+      // non-empty) and the appointment gets created successfully, only for
+      // the deposit-payment step to fail afterward with a raw Stripe error
+      // ("Invalid email address: a"), leaving the customer stuck having
+      // already "booked" with no way to actually pay the deposit online.
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ alert("Please enter a valid email address."); return; }
+      if (phone.replace(/\D/g, '').length < 10){ alert("Please enter a valid phone number."); return; }
       if (!health || !policy){ alert("Please confirm both checkboxes to continue."); return; }
       showWizStep(5);
     } else if (currentWizStep === 5){
@@ -1636,31 +1644,57 @@
       const combinedName = items.map(s => s.name).join(', ');
 
       btn.disabled = true;
-      btn.textContent = "Booking…";
 
-      let res, data;
-      try {
-        res = await fetch('/.netlify/functions/create-appointment', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            startTime: wizState.timeISO,
-            serviceSlugs,
-            firstName, lastName, email, phone
-          })
-        });
-        data = await res.json();
-      } catch (networkErr){
-        // A genuinely ambiguous failure (connection dropped, etc.) — we
-        // don't know if it went through or not.
-        document.getElementById('confirm-note').innerHTML =
-          `<strong>We couldn't confirm whether this went through.</strong> This can happen on a slow connection even when the appointment was actually created. Please check your email for a confirmation before trying again — booking twice by mistake can result in two separate charges.`;
-        btn.disabled = false;
-        btn.textContent = "Check Email, Then Retry";
-        return;
-      }
+      // Reuse the appointment from an earlier attempt on this same visit to
+      // the Confirm step, if there was one — e.g. the deposit step failed
+      // last time because of a bad email and sent the customer back to fix
+      // it. Re-running create-appointment here would try to hold the exact
+      // same time slot a second time and get rejected as "already booked,"
+      // by its own still-active hold from moments ago.
+      let appointmentId = pendingBookingInfo && pendingBookingInfo.appointmentId;
 
-      if (res.ok){
+      if (!appointmentId){
+        btn.textContent = "Booking…";
+        let res, data;
+        try {
+          res = await fetch('/.netlify/functions/create-appointment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              startTime: wizState.timeISO,
+              serviceSlugs,
+              firstName, lastName, email, phone
+            })
+          });
+          data = await res.json();
+        } catch (networkErr){
+          // A genuinely ambiguous failure (connection dropped, etc.) — we
+          // don't know if it went through or not.
+          document.getElementById('confirm-note').innerHTML =
+            `<strong>We couldn't confirm whether this went through.</strong> This can happen on a slow connection even when the appointment was actually created. Please check your email for a confirmation before trying again — booking twice by mistake can result in two separate charges.`;
+          btn.disabled = false;
+          btn.textContent = "Check Email, Then Retry";
+          return;
+        }
+
+        if (!res.ok){
+          if (res.status === 409){
+            // A real, definitive rejection — the database confirmed this
+            // exact time is genuinely unavailable. Not ambiguous: send them
+            // back to pick a new time.
+            alert(data.error || "That time was just booked by someone else. Please pick a different time.");
+            btn.disabled = false;
+            btn.textContent = "Confirm Appointment";
+            showWizStep(3);
+          } else {
+            alert("Couldn't complete this booking: " + (data.error || "Unknown error") + "\n\nPlease try again.");
+            btn.disabled = false;
+            btn.textContent = "Confirm Appointment";
+          }
+          return;
+        }
+
+        appointmentId = data.appointmentId;
         document.getElementById('confirm-summary').innerHTML =
           `<div class="cs-row"><span>Appointment booked! One last step — secure it with your deposit below.</span></div>`;
         document.getElementById('confirm-note').textContent = "";
@@ -1669,57 +1703,66 @@
         // Placeholder deposit figure for the label below — overwritten a
         // moment later by the server's own authoritative amount.
         const deposit = totals().deposit;
-        pendingBookingInfo = { name: fullName, email, phone, amount: deposit, appointmentId: data.appointmentId };
+        pendingBookingInfo = { name: fullName, email, phone, amount: deposit, appointmentId };
+      } else {
+        // Retrying just the deposit step — carry forward whatever contact
+        // info is currently in the form (it may have just been corrected).
+        pendingBookingInfo.name = fullName;
+        pendingBookingInfo.email = email;
+        pendingBookingInfo.phone = phone;
+        backBtn.hidden = true;
+      }
 
-        try {
-          const depositRes = await fetch('/.netlify/functions/create-deposit-intent', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount: deposit, email, name: fullName, serviceName: combinedName, appointmentId: data.appointmentId })
-          });
-          const depositData = await depositRes.json();
-          if (!depositRes.ok) throw new Error(depositData.error || "Couldn't start the deposit payment.");
+      btn.textContent = "Starting payment…";
+      try {
+        const depositRes = await fetch('/.netlify/functions/create-deposit-intent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ amount: pendingBookingInfo.amount, email, name: fullName, firstName, lastName, phone, serviceName: combinedName, appointmentId })
+        });
+        const depositData = await depositRes.json();
+        if (!depositRes.ok) throw new Error(depositData.error || "Couldn't start the deposit payment.");
 
-          // Needed later so confirm-appointment.js can store exactly which
-          // charge collected this deposit (for a precise refund later, if
-          // one's ever needed from the Schedule tab).
-          pendingBookingInfo.paymentIntentId = depositData.paymentIntentId;
-          // Needed so confirm-appointment.js can store which Stripe customer
-          // this appointment belongs to — without this, the admin Schedule
-          // tab has no way to look up the client's saved card later.
-          pendingBookingInfo.customerId = depositData.customerId;
+        // Needed later so confirm-appointment.js can store exactly which
+        // charge collected this deposit (for a precise refund later, if
+        // one's ever needed from the Schedule tab).
+        pendingBookingInfo.paymentIntentId = depositData.paymentIntentId;
+        // Needed so confirm-appointment.js can store which Stripe customer
+        // this appointment belongs to — without this, the admin Schedule
+        // tab has no way to look up the client's saved card later.
+        pendingBookingInfo.customerId = depositData.customerId;
 
-          // depositData.amount is the server's own authoritative figure
-          // (looked up from the database, never from anything we sent) —
-          // show THAT, not the number we computed earlier, so what's
-          // displayed always matches what's about to be charged even if a
-          // price changed in the last few moments.
-          pendingBookingInfo.amount = depositData.amount;
-          document.getElementById('payment-amount-label').textContent = `Deposit due now: $${Number(depositData.amount).toFixed(2)}`;
+        // depositData.amount is the server's own authoritative figure
+        // (looked up from the database, never from anything we sent) —
+        // show THAT, not the number we computed earlier, so what's
+        // displayed always matches what's about to be charged even if a
+        // price changed in the last few moments.
+        pendingBookingInfo.amount = depositData.amount;
+        document.getElementById('payment-amount-label').textContent = `Deposit due now: $${Number(depositData.amount).toFixed(2)}`;
 
-          stripeElements = stripe.elements({ clientSecret: depositData.clientSecret });
-          const paymentElement = stripeElements.create('payment');
-          paymentElement.mount('#payment-element');
+        stripeElements = stripe.elements({ clientSecret: depositData.clientSecret });
+        const paymentElement = stripeElements.create('payment');
+        paymentElement.mount('#payment-element');
 
-          document.getElementById('payment-step').hidden = false;
-          btn.hidden = true;
-        } catch (depositErr){
+        document.getElementById('payment-step').hidden = false;
+        btn.hidden = true;
+      } catch (depositErr){
+        // If this looks like a problem WITH THE EMAIL specifically (Stripe's
+        // own rejection message, or our matching server-side check, both
+        // say "email"), the appointment is still held — send the customer
+        // back to fix it and try again, instead of stranding them on a
+        // dead-end "we'll follow up" message for something they can
+        // actually correct themselves right now.
+        if (/email/i.test(depositErr.message || '')){
+          alert(`We couldn't start the deposit payment: ${depositErr.message}\n\nYour appointment is still held — please double-check your email and continue again.`);
+          btn.disabled = false;
+          btn.hidden = false;
+          showWizStep(4);
+        } else {
           document.getElementById('confirm-note').innerHTML =
             `Your appointment is booked, but we couldn't start the deposit payment (${depositErr.message}). We'll follow up directly to collect it.`;
           btn.hidden = true;
         }
-      } else if (res.status === 409){
-        // A real, definitive rejection — the database confirmed this exact
-        // time is genuinely unavailable. Not ambiguous: send them back to
-        // pick a new time.
-        alert(data.error || "That time was just booked by someone else. Please pick a different time.");
-        btn.disabled = false;
-        btn.textContent = "Confirm Appointment";
-        showWizStep(3);
-      } else {
-        alert("Couldn't complete this booking: " + (data.error || "Unknown error") + "\n\nPlease try again.");
-        btn.disabled = false;
-        btn.textContent = "Confirm Appointment";
       }
     }
   });

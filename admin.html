@@ -699,8 +699,8 @@
           <option value="addon">Add-on</option>
         </select>
         <select id="new-svc-side" style="display:none;" title="Which side this add-on applies to">
-          <option value="mani">Applies to: Hands</option>
-          <option value="pedi">Applies to: Feet</option>
+          <option value="mani">Applies to: Mani</option>
+          <option value="pedi">Applies to: Pedi</option>
         </select>
         <input type="text" id="new-svc-name" placeholder="New service name">
         <input type="number" step="0.01" min="0" id="new-svc-price" placeholder="Price" style="flex:0 0 90px; min-width:90px;">
@@ -1172,7 +1172,7 @@
         const idx = CATALOG.indexOf(svc);
         const tag = svc.standalone
           ? ` <span style="font-size:10px; letter-spacing:0.05em; color:var(--gold-deep); border:1px solid var(--gold); padding:2px 7px; vertical-align:middle;">STAND-ALONE — also offered as removal on booking</span>`
-          : (svc.side ? ` <span style="font-size:10px; letter-spacing:0.05em; color:var(--ink-soft); border:1px solid var(--line); padding:2px 7px; vertical-align:middle;">${svc.side === 'mani' ? 'HANDS' : 'FEET'}</span>` : '');
+          : (svc.side ? ` <span style="font-size:10px; letter-spacing:0.05em; color:var(--ink-soft); border:1px solid var(--line); padding:2px 7px; vertical-align:middle;">${svc.side === 'mani' ? 'MANI' : 'PEDI'}</span>` : '');
         html += `
           <div class="price-row">
             ${orderBtns}
