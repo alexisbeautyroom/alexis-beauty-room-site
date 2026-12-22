@@ -210,24 +210,8 @@
   .wiz-step.active{ color:var(--ink); font-weight:600; }
   .wiz-step.done .wiz-num{ background:var(--gold); border-color:var(--gold); color:var(--white); }
 
-  .cat-toggle{ display:flex; gap:10px; margin-bottom:24px; }
-  .cat-btn{
-    padding:10px 22px; border:1px solid var(--line); background:var(--cream);
-    font-family:'Work Sans',sans-serif; font-size:13px; letter-spacing:0.05em; text-transform:uppercase;
-    cursor:pointer; color:var(--ink-soft);
-  }
-  .cat-btn.active{ background:var(--ink); color:var(--white); border-color:var(--ink); }
-
-  .svc-option-list{ display:grid; gap:10px; }
-  .svc-option{
-    display:flex; justify-content:space-between; align-items:center;
-    border:1px solid var(--line); padding:16px 18px; cursor:pointer; transition:border-color .2s ease, background .2s ease;
-  }
-  .svc-option:hover{ border-color:var(--gold); }
-  .svc-option.selected{ border-color:var(--gold); background:var(--ivory); }
-  .svc-option .svc-name{ font-family:'Fraunces',serif; font-size:16px; }
-  .svc-option .svc-meta{ font-size:12.5px; color:var(--ink-soft); margin-top:2px; }
-  .svc-option .svc-price{ font-family:'Fraunces',serif; font-style:italic; color:var(--gold-deep); font-size:16px; white-space:nowrap; }
+  /* .svc-name/.svc-price are defined further down, shared with the
+     multi-service Step 1/Step 2 rows. */
 
   .wiz-hint{ font-size:13px; color:var(--ink-soft); }
   .date-grid{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:16px; }
@@ -292,6 +276,53 @@
   .confirm-summary .cs-row{ display:flex; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
   .confirm-summary .cs-row:last-child{ border-bottom:none; }
   .confirm-summary .cs-row b{ color:var(--gold-deep); }
+
+  /* Multi-service Step 1 (Services) + Step 2 (Add-ons) */
+  .cat-label{
+    font-size:11px; letter-spacing:0.22em; text-transform:uppercase; color:var(--gold-deep);
+    font-weight:600; margin:26px 0 12px; display:flex; align-items:center; gap:10px;
+  }
+  .cat-label:first-of-type{ margin-top:0; }
+  .cat-label::after{ content:""; flex:1; height:1px; background:var(--line); }
+  .svc-row{
+    display:flex; align-items:center; gap:16px; padding:16px 18px; border:1px solid var(--line);
+    margin-bottom:10px; cursor:pointer; transition:border-color .2s ease, background .2s ease, opacity .2s ease;
+  }
+  .svc-row:hover{ border-color:var(--gold); }
+  .svc-row.checked{ border-color:var(--gold); background:var(--ivory); }
+  .svc-row.pending{ border-color:var(--gold); background:#FFF7E9; }
+  .svc-row.pending .svc-name small{ color:var(--gold-deep); font-weight:600; }
+  .svc-check{
+    width:20px; height:20px; border-radius:4px; border:1.5px solid var(--line); flex:none;
+    display:flex; align-items:center; justify-content:center; background:var(--white);
+  }
+  .svc-row.checked .svc-check{ background:var(--ink); border-color:var(--ink); }
+  .svc-check svg{ display:none; width:12px; height:12px; }
+  .svc-row.checked .svc-check svg{ display:block; }
+  .svc-name{ font-family:'Fraunces',serif; font-size:16px; flex:1; }
+  .svc-name small{ display:block; font-family:'Work Sans',sans-serif; font-size:12px; color:var(--ink-soft); font-weight:400; margin-top:2px; }
+  .svc-name .info-note{ display:block; font-family:'Work Sans',sans-serif; font-size:11.5px; color:var(--gold-deep); font-style:italic; margin-top:3px; }
+  .svc-price{ font-family:'Fraunces',serif; font-style:italic; color:var(--gold-deep); font-size:16px; white-space:nowrap; text-align:right; }
+  .length-pills{ display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; flex:none; }
+  .length-pill{
+    font-family:'Work Sans',sans-serif; font-size:12.5px; padding:7px 13px; border-radius:999px;
+    border:1px solid var(--line); background:var(--white); color:var(--ink-soft); cursor:pointer;
+    transition:border-color .15s, background .15s, color .15s;
+  }
+  .length-pill:hover{ border-color:var(--gold); color:var(--ink); }
+  .length-pill.selected{ background:var(--ink); color:var(--white); border-color:var(--ink); }
+  .removal-section{ border:1px solid var(--line); padding:20px 22px; margin-bottom:18px; background:var(--white); }
+  .removal-section h3{ font-size:16px; margin-bottom:4px; }
+  .removal-sub{ font-size:12.5px; color:var(--ink-soft); margin-bottom:14px; }
+  .removal-group{ display:grid; gap:10px; }
+  .removal-option{ display:block; border:1px solid var(--line); padding:12px 14px; cursor:pointer; }
+  .removal-option:hover{ border-color:var(--gold); }
+  .removal-option-row{ display:flex; align-items:center; gap:10px; font-size:14px; }
+  .removal-note{ display:block; font-size:11.5px; color:var(--gold-deep); font-style:italic; margin:4px 0 0 24px; }
+  .recap-card{ border:1px solid var(--line); padding:22px 24px; margin-bottom:24px; background:var(--ivory); }
+  .recap-row{ display:flex; justify-content:space-between; padding:7px 0; font-size:13.5px; border-bottom:1px solid var(--line); }
+  .recap-row:last-child{ border-bottom:none; }
+  .recap-row.total{ font-family:'Fraunces',serif; font-size:17px; padding-top:12px; }
 
   .wiz-nav{ display:flex; justify-content:space-between; margin-top:32px; }
   @media (max-width:600px){
@@ -504,23 +535,29 @@
 
     <div class="booking-wizard" id="booking-wizard">
       <div class="wiz-steps" id="wiz-steps">
-        <div class="wiz-step active" data-step="1"><span class="wiz-num">1</span>Service</div>
-        <div class="wiz-step" data-step="2"><span class="wiz-num">2</span>Date & Time</div>
-        <div class="wiz-step" data-step="3"><span class="wiz-num">3</span>Your Info</div>
-        <div class="wiz-step" data-step="4"><span class="wiz-num">4</span>Confirm</div>
+        <div class="wiz-step active" data-step="1"><span class="wiz-num">1</span>Services</div>
+        <div class="wiz-step" data-step="2"><span class="wiz-num">2</span>Add-ons</div>
+        <div class="wiz-step" data-step="3"><span class="wiz-num">3</span>Date & Time</div>
+        <div class="wiz-step" data-step="4"><span class="wiz-num">4</span>Your Info</div>
+        <div class="wiz-step" data-step="5"><span class="wiz-num">5</span>Confirm</div>
       </div>
 
-      <!-- STEP 1: SERVICE -->
+      <!-- STEP 1: SERVICES — one mani and/or one pedi service; lengths/
+           variants pick from a pill row; removal and add-ons live in Step 2. -->
       <div class="wiz-panel" data-panel="1">
-        <div class="cat-toggle">
-          <button class="cat-btn active" data-cat="mani" type="button">Mani</button>
-          <button class="cat-btn" data-cat="pedi" type="button">Pedi</button>
-        </div>
-        <div class="svc-option-list" id="svc-option-list"></div>
+        <div id="svc-option-list"></div>
       </div>
 
-      <!-- STEP 2: DATE & TIME -->
+      <!-- STEP 2: ADD-ONS — per side (only shown for a side actually picked
+           in Step 1): removal (soak-off) choice, then add-ons. -->
       <div class="wiz-panel" data-panel="2" hidden>
+        <p class="wiz-hint">Getting both hands and feet done means two separate removal charges if both need one.</p>
+        <div id="addons-step-content"></div>
+      </div>
+
+      <!-- STEP 3: DATE & TIME -->
+      <div class="wiz-panel" data-panel="3" hidden>
+        <div class="recap-card" id="recap-card"></div>
         <p class="wiz-hint">Only days we're currently open for booking are shown below.</p>
         <div class="date-grid" id="date-grid"></div>
         <div id="time-section" hidden>
@@ -546,8 +583,8 @@
         </div>
       </div>
 
-      <!-- STEP 3: YOUR INFO -->
-      <div class="wiz-panel" data-panel="3" hidden>
+      <!-- STEP 4: YOUR INFO -->
+      <div class="wiz-panel" data-panel="4" hidden>
         <div class="wiz-form">
           <label>Full name<input type="text" id="c-name" placeholder="Jane Doe"></label>
           <label>Phone number<input type="tel" id="c-phone" placeholder="(214) 555-0123"></label>
@@ -559,8 +596,8 @@
         </div>
       </div>
 
-      <!-- STEP 4: CONFIRM -->
-      <div class="wiz-panel" data-panel="4" hidden>
+      <!-- STEP 5: CONFIRM -->
+      <div class="wiz-panel" data-panel="5" hidden>
         <div class="confirm-summary" id="confirm-summary"></div>
         <p class="wiz-hint" id="confirm-note" style="margin-top:18px;"></p>
         <div id="payment-step" hidden style="margin-top:22px;">
@@ -906,7 +943,7 @@
   // bottom of this script) so the owner's Services tab in the admin page is
   // the one place that controls names, prices, durations and order — no
   // hard-coded list here anymore.
-  let SERVICES = { mani: [], pedi: [] };
+  let SERVICES = { mani: [], pedi: [], addon: [] };
 
   // Dates the owner has blocked off (vacation, holidays, etc.), loaded
   // fresh from Supabase alongside the services list — see loadBlockedDates()
@@ -1037,8 +1074,17 @@
     }
   }
 
-  let wizState = { category: "mani", service: null, date: null, time: null, timeISO: null };
+  // wizState now only carries date/time — everything about WHICH
+  // services were picked lives in `selected` + `maniRemoval`/`pediRemoval`,
+  // same multi-service model worked out in the booking demo.
+  let wizState = { date: null, time: null, timeISO: null };
   let currentWizStep = 1;
+
+  let CATALOG = [];           // flattened from SERVICES once loaded, for grouping/lookup
+  let selected = [];          // chosen Mani/Pedi base services + add-ons
+  let maniRemoval = null;     // chosen Mani removal option (or null = none needed)
+  let pediRemoval = null;
+  let pendingFamily = { Mani: null, Pedi: null }; // "tapped this variant family, haven't picked a variant yet"
 
   async function loadServices(){
     const list = document.getElementById('svc-option-list');
@@ -1047,12 +1093,100 @@
       const res = await fetch('/.netlify/functions/get-services');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load services');
-      SERVICES = { mani: data.mani || [], pedi: data.pedi || [] };
+      SERVICES = { mani: data.mani || [], pedi: data.pedi || [], addon: data.addon || [] };
+      CATALOG = [
+        ...SERVICES.mani.map(s => ({ ...s, cat: 'Mani' })),
+        ...SERVICES.pedi.map(s => ({ ...s, cat: 'Pedi' })),
+        ...SERVICES.addon.map(s => ({ ...s, cat: 'Add-on' }))
+      ];
     } catch (err) {
       list.innerHTML = `<div class="svc-meta" style="padding:20px 0;">Couldn't load services — please refresh the page.</div>`;
       return;
     }
     renderServiceList();
+  }
+
+  // ---- Shared helpers (grouping, pricing, conflicts) ----
+
+  function fmtMoney(n){ return `$${Number(n).toFixed(2)}`; }
+  function fmtDuration(mins){
+    mins = Number(mins);
+    return mins >= 60 ? `${Math.floor(mins/60)}h${mins%60 ? ' '+(mins%60)+'m' : ''}` : `${mins}m`;
+  }
+  // Consecutive CATALOG rows sharing the same cat+variantGroup render as one
+  // "pick a variant" row with a pill per variant.
+  function buildGroups(){
+    const groups = [];
+    let i = 0;
+    while (i < CATALOG.length){
+      const svc = CATALOG[i];
+      let j = i;
+      while (j < CATALOG.length && CATALOG[j].cat === svc.cat && CATALOG[j].variantGroup === svc.variantGroup) j++;
+      groups.push({ cat: svc.cat, group: svc.variantGroup, items: CATALOG.slice(i, j) });
+      i = j;
+    }
+    return groups;
+  }
+  function lengthLabel(svc){
+    const parts = svc.name.split('—');
+    return parts.length > 1 ? parts[1].trim() : svc.name;
+  }
+  // A base mani/pedi service's `allowedAddons` is the exact list of add-on
+  // names that can be combined with it (set in the admin Services tab —
+  // replaces the old pairwise conflict-rules model). null/undefined means
+  // no restriction was ever set, so treat it as "everything allowed" for
+  // back-compat.
+  function addonAllowedForBase(addonName, base){
+    if (!base || !Array.isArray(base.allowedAddons)) return true;
+    return base.allowedAddons.includes(addonName);
+  }
+  function allSelected(){
+    return [...selected, maniRemoval, pediRemoval].filter(Boolean);
+  }
+  function totals(){
+    const items = allSelected();
+    const price = Math.round(items.reduce((s, it) => s + Number(it.price), 0) * 100) / 100;
+    const duration = items.reduce((s, it) => s + Number(it.duration), 0);
+    const deposit = Math.round(price * 0.5 * 100) / 100;
+    return { price, duration, deposit };
+  }
+
+  function selectFamilyIntent(cat, group){
+    pendingFamily[cat] = (pendingFamily[cat] === group) ? null : group;
+    renderServiceList();
+  }
+
+  // Shared by Step 1 (mani/pedi base picks) and Step 2 (add-ons) — the one-
+  // per-category cap only applies to Mani/Pedi; add-ons toggle freely.
+  function selectService(i){
+    const svc = CATALOG[i];
+    const isSelected = selected.includes(svc);
+    if (isSelected){
+      selected = selected.filter(s => s !== svc);
+    } else {
+      if (svc.cat === 'Mani' || svc.cat === 'Pedi'){
+        selected = selected.filter(s => s.cat !== svc.cat); // one per category
+        pendingFamily[svc.cat] = null;
+        // Switching the base service resets its removal pick and drops any
+        // already-chosen add-ons that aren't on the new service's allow-list.
+        if (svc.cat === 'Mani') maniRemoval = null; else pediRemoval = null;
+        selected = selected.filter(s => s.cat !== 'Add-on' || s.side !== (svc.cat === 'Mani' ? 'mani' : 'pedi') || addonAllowedForBase(s.name, svc));
+      } else {
+        // Add-on: only selectable if it's on the allow-list of the base
+        // service it belongs to. renderAddonRowsForSide already hides
+        // anything not allowed, but guard here too in case state is stale.
+        const base = selected.find(s => s.cat === (svc.side === 'pedi' ? 'Pedi' : 'Mani'));
+        if (!addonAllowedForBase(svc.name, base)) return;
+      }
+      selected.push(svc);
+    }
+    renderServiceList();
+    if (document.getElementById('addons-step-content')) renderAddonsStep();
+  }
+
+  function setRemoval(side, item){
+    if (side === 'Mani') maniRemoval = item; else pediRemoval = item;
+    renderAddonsStep();
   }
 
   async function loadBlockedDates(){
@@ -1080,35 +1214,137 @@
     return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
   }
 
+  // Step 1: base mani/pedi services only — removal items and add-ons live
+  // on Step 2.
   function renderServiceList(){
-    const list = document.getElementById('svc-option-list');
-    list.innerHTML = "";
-    const catServices = SERVICES[wizState.category] || [];
-    if (catServices.length === 0){
-      list.innerHTML = `<div class="svc-meta" style="padding:20px 0;">No services listed here right now — please call or text us to book.</div>`;
+    const el = document.getElementById('svc-option-list');
+    if (CATALOG.length === 0){
+      el.innerHTML = `<div class="wiz-hint" style="padding:20px 0;">No services listed here right now — please call or text us to book.</div>`;
       return;
     }
-    catServices.forEach((svc, i) => {
-      const div = document.createElement('div');
-      div.className = "svc-option" + (wizState.service && wizState.service.name === svc.name ? " selected" : "");
-      div.innerHTML = `<div><div class="svc-name">${escapeHtml(svc.name)}</div><div class="svc-meta">${svc.duration >= 60 ? (svc.duration/60)+"h"+(svc.duration%60?" "+(svc.duration%60)+"m":"") : svc.duration+"m"}</div></div><div class="svc-price">$${svc.price}</div>`;
-      div.addEventListener('click', () => {
-        wizState.service = svc;
-        renderServiceList();
-      });
-      list.appendChild(div);
+    let html = '';
+    let lastCat = null;
+    buildGroups().filter(g => g.cat !== 'Add-on').forEach(g => {
+      if (g.cat !== lastCat){
+        html += `<div class="cat-label">${g.cat === 'Mani' ? 'Hands' : 'Feet'}</div>`;
+        lastCat = g.cat;
+      }
+      if (g.items.length > 1){
+        const selectedItem = g.items.find(it => selected.includes(it));
+        const isPending = !selectedItem && pendingFamily[g.cat] === g.group;
+        const lowest = Math.min(...g.items.map(it => it.price));
+        const priceLine = selectedItem
+          ? `${fmtMoney(selectedItem.price)} · ${fmtDuration(selectedItem.duration)}`
+          : isPending ? `Pick a variant below to continue` : `from ${fmtMoney(lowest)} — pick a variant`;
+        const pills = g.items.map(it => {
+          const idx = CATALOG.indexOf(it);
+          const isSel = selected.includes(it);
+          return `<button type="button" class="length-pill${isSel ? ' selected' : ''}"
+            onclick="event.stopPropagation(); selectService(${idx})">${escapeHtml(lengthLabel(it))}</button>`;
+        }).join('');
+        html += `
+          <div class="svc-row${selectedItem ? ' checked' : ''}${isPending ? ' pending' : ''}" onclick="selectFamilyIntent('${g.cat}', '${g.group.replace(/'/g, "\\'")}')">
+            <div class="svc-check"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M5 13l4 4L19 7"/></svg></div>
+            <div class="svc-name">${escapeHtml(g.group)}<small>${priceLine}</small></div>
+            <div class="length-pills">${pills}</div>
+          </div>`;
+      } else {
+        const svc = g.items[0];
+        const i = CATALOG.indexOf(svc);
+        const isChecked = selected.includes(svc);
+        const extra = /foreign/i.test(svc.name)
+          ? `<span class="info-note">If Alexis didn't do your current set, you need to select this one.</span>`
+          : '';
+        html += `
+          <div class="svc-row${isChecked ? ' checked' : ''}" onclick="selectService(${i})">
+            <div class="svc-check"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M5 13l4 4L19 7"/></svg></div>
+            <div class="svc-name">${escapeHtml(svc.name)}<small>${fmtDuration(svc.duration)}</small>${extra}</div>
+            <div class="svc-price">${fmtMoney(svc.price)}</div>
+          </div>`;
+      }
     });
+    el.innerHTML = html;
   }
 
-  document.querySelectorAll('.cat-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.cat-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      wizState.category = btn.dataset.cat;
-      wizState.service = null;
-      renderServiceList();
-    });
-  });
+  // Step 2: removal choice for each side (only when that side actually has
+  // something going on), plus a separate add-ons section per side.
+  function renderAddonsStep(){
+    const el = document.getElementById('addons-step-content');
+    const maniBase = selected.find(s => s.cat === 'Mani');
+    const pediBase = selected.find(s => s.cat === 'Pedi');
+
+    function removalGroupHtml(side, current){
+      const options = CATALOG.filter(s => s.cat === side && s.standalone);
+      let html = `<div class="removal-group">
+        <label class="removal-option">
+          <span class="removal-option-row"><input type="radio" name="removal-${side}" ${!current ? 'checked' : ''} onchange="setRemoval('${side}', null)"> No removal needed</span>
+          <span class="removal-note">Only for natural nails with nothing on them right now, or if Alexis has already told you a soak-off isn't needed this time. Not sure? Reach out to Alexis before booking rather than guessing.</span>
+        </label>`;
+      options.forEach(opt => {
+        const idx = CATALOG.indexOf(opt);
+        const label = opt.shortLabel || opt.name;
+        const isForeign = /foreign/i.test(opt.name);
+        const note = isForeign
+          ? `<span class="removal-note">If Alexis didn't do your current set, you need to select this one.</span>`
+          : '';
+        html += `<label class="removal-option">
+          <span class="removal-option-row"><input type="radio" name="removal-${side}" ${current === opt ? 'checked' : ''} onchange="setRemoval('${side}', CATALOG[${idx}])"> ${escapeHtml(label)} — ${fmtMoney(opt.price)} · ${fmtDuration(opt.duration)}</span>
+          ${note}
+        </label>`;
+      });
+      html += `</div>`;
+      return html;
+    }
+
+    function renderAddonRowsForSide(side){
+      const base = side === 'Mani' ? maniBase : pediBase;
+      const addonSide = side === 'Mani' ? 'mani' : 'pedi';
+      const addonGroups = buildGroups().filter(g => g.cat === 'Add-on' && g.items[0].side === addonSide
+        && addonAllowedForBase(g.items[0].name, base));
+      const rowsEl = document.getElementById(`addon-rows-${side.toLowerCase()}`);
+      if (!rowsEl) return;
+      if (addonGroups.length === 0){ rowsEl.innerHTML = `<div class="wiz-hint">No add-ons available for this service.</div>`; return; }
+      let html = '';
+      addonGroups.forEach(g => {
+        const svc = g.items[0];
+        const i = CATALOG.indexOf(svc);
+        const isChecked = selected.includes(svc);
+        html += `
+          <div class="svc-row${isChecked ? ' checked' : ''}" onclick="selectService(${i})">
+            <div class="svc-check"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M5 13l4 4L19 7"/></svg></div>
+            <div class="svc-name">${escapeHtml(svc.name)}<small>${fmtDuration(svc.duration)}</small></div>
+            <div class="svc-price">${fmtMoney(svc.price)}</div>
+          </div>`;
+      });
+      rowsEl.innerHTML = html;
+    }
+
+    let html = '';
+    if (maniBase){
+      html += `<div class="removal-section"><h3>Hands — ${escapeHtml(maniBase.name)}</h3>`;
+      if (maniBase.standalone){
+        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
+      } else if (maniBase.needsRemoval !== false){
+        html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Mani', maniRemoval)}`;
+      }
+      html += `</div><div class="cat-label">Hands add-ons</div><div id="addon-rows-mani"></div>`;
+    }
+    if (pediBase){
+      html += `<div class="removal-section" style="margin-top:${maniBase ? '26px' : '0'};"><h3>Feet — ${escapeHtml(pediBase.name)}</h3>`;
+      if (pediBase.standalone){
+        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
+      } else if (pediBase.needsRemoval !== false){
+        html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Pedi', pediRemoval)}`;
+      }
+      html += `</div><div class="cat-label">Feet add-ons</div><div id="addon-rows-pedi"></div>`;
+    }
+    if (!maniBase && !pediBase){
+      html = `<div class="wiz-hint">Go back and pick a mani or pedi service first — add-ons and removals are set up per side.</div>`;
+    }
+    el.innerHTML = html;
+    if (maniBase) renderAddonRowsForSide('Mani');
+    if (pediBase) renderAddonRowsForSide('Pedi');
+  }
 
   function renderDateGrid(){
     const grid = document.getElementById('date-grid');
@@ -1268,10 +1504,10 @@
     document.getElementById('chosen-date-label').textContent = wizState.date.toLocaleDateString('en-US',{weekday:'long', month:'long', day:'numeric'});
     grid.innerHTML = `<p class="wiz-hint">Loading available times…</p>`;
 
-    const svc = wizState.service;
     const dateStr = formatDateYMD(wizState.date);
+    const combinedDuration = totals().duration;
 
-    const url = `/.netlify/functions/get-availability?date=${dateStr}&durationMinutes=${svc.duration}`;
+    const url = `/.netlify/functions/get-availability?date=${dateStr}&durationMinutes=${combinedDuration}`;
 
     try {
       const res = await fetch(url);
@@ -1304,19 +1540,34 @@
 
   function renderConfirmSummary(){
     const box = document.getElementById('confirm-summary');
-    const svc = wizState.service;
-    const deposit = (svc.price * 0.5).toFixed(2);
-    const balance = (svc.price - deposit).toFixed(2);
+    const items = allSelected();
+    const t = totals();
+    const balance = (t.price - t.deposit).toFixed(2);
+    const serviceRows = items.map(s => `<div class="cs-row"><span>${escapeHtml(s.name)}</span><b>${fmtMoney(s.price)}</b></div>`).join('');
     box.innerHTML = `
-      <div class="cs-row"><span>Service</span><b>${svc.name}</b></div>
+      ${serviceRows}
       <div class="cs-row"><span>Date & time</span><b>${wizState.date.toLocaleDateString('en-US',{weekday:'short', month:'short', day:'numeric'})} · ${wizState.time}</b></div>
-      <div class="cs-row"><span>Total price</span><b>$${svc.price.toFixed(2)}</b></div>
-      <div class="cs-row"><span>Deposit required (50%)</span><b>$${deposit}</b></div>
+      <div class="cs-row"><span>Total price</span><b>${fmtMoney(t.price)}</b></div>
+      <div class="cs-row"><span>Deposit required (50%)</span><b>${fmtMoney(t.deposit)}</b></div>
       <div class="cs-row"><span>Remaining balance at appointment</span><b>$${balance}</b></div>
       <div class="cs-row"><span>Booked for</span><b>${document.getElementById('c-name').value || "—"}</b></div>
     `;
     document.getElementById('confirm-note').innerHTML =
       `Confirming reserves this time on the calendar. We'll follow up directly by text or email to collect your deposit and secure your appointment.`;
+  }
+
+  // Step 3 recap card — shown above the date/time grid so it's clear what
+  // the time slots are being sized against.
+  function renderDateTimeRecap(){
+    const card = document.getElementById('recap-card');
+    if (!card) return;
+    const items = allSelected();
+    const t = totals();
+    const rows = items.map(s => `<div class="recap-row"><span>${escapeHtml(s.name)}</span><b>${fmtMoney(s.price)} · ${fmtDuration(s.duration)}</b></div>`).join('');
+    card.innerHTML = `
+      ${rows || '<div class="recap-row"><span>Nothing selected</span><b>—</b></div>'}
+      <div class="recap-row total"><span>Total</span><b>${fmtMoney(t.price)} · ${fmtDuration(t.duration)}</b></div>
+      <div class="recap-row" style="color:var(--gold-deep); font-weight:600;"><span>Deposit due at booking</span><b>${fmtMoney(t.deposit)}</b></div>`;
   }
 
   function showWizStep(n){
@@ -1329,8 +1580,10 @@
     });
     document.getElementById('wiz-back').hidden = (n === 1);
     const nextBtn = document.getElementById('wiz-next');
-    nextBtn.textContent = (n === 4) ? "Confirm Appointment" : "Continue";
-    if (n === 4) renderConfirmSummary();
+    nextBtn.textContent = (n === 5) ? "Confirm Appointment" : "Continue";
+    if (n === 2) renderAddonsStep();
+    if (n === 3) renderDateTimeRecap();
+    if (n === 5) renderConfirmSummary();
 
     // On mobile, picking a service (or a date) near the bottom of a long
     // list leaves the page scrolled down — the next step's panel then
@@ -1347,12 +1600,20 @@
 
   document.getElementById('wiz-next').addEventListener('click', async () => {
     if (currentWizStep === 1){
-      if (!wizState.service){ alert("Please select a service to continue."); return; }
+      if (selected.length === 0){ alert("Please select at least one service to continue."); return; }
+      for (const cat of ['Mani', 'Pedi']){
+        if (pendingFamily[cat] && !selected.some(s => s.cat === cat)){
+          alert(`Pick a variant for ${pendingFamily[cat]} to continue, or tap it again to clear it.`);
+          return;
+        }
+      }
       showWizStep(2);
     } else if (currentWizStep === 2){
-      if (!wizState.date || !wizState.timeISO){ alert("Please choose a date and time to continue."); return; }
       showWizStep(3);
     } else if (currentWizStep === 3){
+      if (!wizState.date || !wizState.timeISO){ alert("Please choose a date and time to continue."); return; }
+      showWizStep(4);
+    } else if (currentWizStep === 4){
       const name = document.getElementById('c-name').value.trim();
       const phone = document.getElementById('c-phone').value.trim();
       const email = document.getElementById('c-email').value.trim();
@@ -1360,8 +1621,8 @@
       const policy = document.getElementById('c-policy').checked;
       if (!name || !phone || !email){ alert("Please fill in your name, phone, and email."); return; }
       if (!health || !policy){ alert("Please confirm both checkboxes to continue."); return; }
-      showWizStep(4);
-    } else if (currentWizStep === 4){
+      showWizStep(5);
+    } else if (currentWizStep === 5){
       const btn = document.getElementById('wiz-next');
       const backBtn = document.getElementById('wiz-back');
       const fullName = document.getElementById('c-name').value.trim();
@@ -1370,6 +1631,9 @@
       const lastName = nameParts.slice(1).join(' ') || '';
       const phone = document.getElementById('c-phone').value.trim();
       const email = document.getElementById('c-email').value.trim();
+      const items = allSelected();
+      const serviceSlugs = items.map(s => s.slug);
+      const combinedName = items.map(s => s.name).join(', ');
 
       btn.disabled = true;
       btn.textContent = "Booking…";
@@ -1381,11 +1645,7 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             startTime: wizState.timeISO,
-            durationMinutes: wizState.service.duration,
-            serviceSlug: wizState.service.slug,
-            serviceName: wizState.service.name,
-            totalPrice: wizState.service.price,
-            depositAmount: Math.round(wizState.service.price * 0.5 * 100) / 100,
+            serviceSlugs,
             firstName, lastName, email, phone
           })
         });
@@ -1406,14 +1666,16 @@
         document.getElementById('confirm-note').textContent = "";
         backBtn.hidden = true;
 
-        const deposit = Math.round(wizState.service.price * 0.5 * 100) / 100;
+        // Placeholder deposit figure for the label below — overwritten a
+        // moment later by the server's own authoritative amount.
+        const deposit = totals().deposit;
         pendingBookingInfo = { name: fullName, email, phone, amount: deposit, appointmentId: data.appointmentId };
 
         try {
           const depositRes = await fetch('/.netlify/functions/create-deposit-intent', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ amount: deposit, email, name: fullName, serviceName: wizState.service.name, appointmentId: data.appointmentId })
+            body: JSON.stringify({ amount: deposit, email, name: fullName, serviceName: combinedName, appointmentId: data.appointmentId })
           });
           const depositData = await depositRes.json();
           if (!depositRes.ok) throw new Error(depositData.error || "Couldn't start the deposit payment.");
@@ -1453,7 +1715,7 @@
         alert(data.error || "That time was just booked by someone else. Please pick a different time.");
         btn.disabled = false;
         btn.textContent = "Confirm Appointment";
-        showWizStep(2);
+        showWizStep(3);
       } else {
         alert("Couldn't complete this booking: " + (data.error || "Unknown error") + "\n\nPlease try again.");
         btn.disabled = false;

@@ -220,31 +220,48 @@
     font-size:13.5px; white-space:normal; cursor:pointer; color:var(--ink);
   }
 
-  .svc-edit-row{
-    display:flex; align-items:center; gap:8px; flex-wrap:wrap;
-    padding:10px 0; border-bottom:1px solid var(--line);
+  /* ===== Services tab v2: variant/add-on editor (ported from the
+     multi-service booking demo) ===== */
+  .price-row{
+    display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--line);
+    margin-bottom:8px; background:var(--cream);
   }
-  .svc-edit-row:last-child{ border-bottom:none; }
-  .svc-edit-row .svc-name-input{ flex:1 1 180px; min-width:120px; }
-  .svc-edit-row .svc-price-input{ width:90px; flex:0 0 90px; }
-  .svc-edit-row .svc-dur-input{ width:70px; flex:0 0 70px; }
-  .svc-edit-row input{ margin-bottom:0 !important; padding:8px 10px; font-size:13.5px; }
-  .svc-edit-row .svc-unit{ font-size:12px; color:var(--ink-soft); flex:0 0 auto; }
-  .svc-edit-row .svc-row-btns{ display:flex; gap:4px; flex:0 0 auto; margin-left:auto; }
-  .svc-edit-row .svc-row-btns button{
-    width:30px; height:30px; border:1px solid var(--line); background:var(--white);
-    cursor:pointer; font-size:13px; line-height:1; color:var(--ink);
+  .price-row-group{ background:var(--ivory); border-color:var(--gold); margin-bottom:0; }
+  .price-subrow{ background:var(--white); border-top:none; margin-bottom:0; }
+  .price-subrow:last-of-type{ margin-bottom:8px; }
+  .price-row .order-btns{ display:flex; flex-direction:column; gap:2px; flex:none; width:22px; }
+  .price-row .order-btns button{
+    width:22px; height:18px; border:1px solid var(--line); background:var(--white);
+    cursor:pointer; font-size:10px; color:var(--ink-soft); line-height:1; padding:0;
   }
-  .svc-edit-row .svc-row-btns button:hover{ background:var(--ivory); }
-  .svc-edit-row .svc-row-btns button.danger{ color:var(--red); }
-  @media (max-width:600px){
-    .svc-edit-row{ gap:6px; }
-    .svc-edit-row .svc-name-input{ flex:1 1 100%; order:1; }
-    .svc-edit-row .svc-price-input{ order:2; }
-    .svc-edit-row .svc-dur-input{ order:3; }
-    .svc-edit-row .svc-unit{ order:4; }
-    .svc-edit-row .svc-row-btns{ order:5; margin-left:0; }
+  .price-row .order-btns button:hover{ border-color:var(--gold); color:var(--ink); }
+  .price-row .order-btns button:disabled{ opacity:0.3; cursor:not-allowed; }
+  .price-row .p-name{ font-family:'Fraunces',serif,Georgia; font-size:15px; flex:1; }
+  .price-row .p-name small{ display:block; font-family:'Work Sans',sans-serif; font-size:11.5px; color:var(--ink-soft); font-weight:400; margin-top:2px; }
+  .price-row .p-price{ display:flex; align-items:center; gap:4px; flex:none; }
+  .price-row .p-price span{ font-size:13.5px; color:var(--ink-soft); }
+  .price-row .p-price input{
+    width:72px; font-family:'Work Sans',sans-serif; font-size:13.5px; padding:7px 9px; border:1px solid var(--line);
+    background:var(--white); color:var(--ink);
   }
+  .remove-btn{ border:none; background:none; color:var(--red); font-size:17px; line-height:1; cursor:pointer; padding:4px 6px; flex:none; opacity:0.6; }
+  .remove-btn:hover{ opacity:1; }
+  .add-length-btn{
+    border:1px dashed var(--line); background:var(--white); color:var(--ink-soft); font-size:12.5px;
+    padding:8px 12px; cursor:pointer; width:100%; text-align:left; margin-bottom:8px;
+  }
+  .add-length-btn:hover{ border-color:var(--gold); color:var(--ink); }
+  .add-length-form{
+    display:flex; gap:8px; padding:10px 12px 10px 20px; background:var(--white); border:1px solid var(--line);
+    border-top:none; margin-bottom:8px; flex-wrap:wrap;
+  }
+  .add-length-form input{
+    font-family:'Work Sans',sans-serif; font-size:13px; padding:7px 9px; border:1px solid var(--line); background:var(--cream);
+  }
+  .add-length-form input.len-label{ flex:2; min-width:90px; }
+  .add-length-form input.len-num{ flex:1; min-width:70px; }
+  .add-length-form button{ background:var(--ink); color:var(--white); border:none; padding:7px 14px; font-size:12.5px; cursor:pointer; }
+  .addon-check-row{ display:flex; align-items:center; gap:8px; font-size:13.5px; padding:6px 0; cursor:pointer; }
 
   /* ===== Availability tab ===== */
   .weekly-row{
@@ -663,21 +680,49 @@
       </div>
     </div>
     <p style="font-size:13px; color:var(--ink-soft); margin:-6px 0 18px;">
-      Edit names and prices, reorder with the arrows, or add a new service below. Nothing changes on the booking
-      page until you hit <strong>Save Changes</strong>.
+      Every service — mani, pedi, or add-on — can have its own price/order, and can grow variants (lengths,
+      colors, shapes, whatever you need) right from here. Nothing changes on the booking page until you hit
+      <strong>Save Changes</strong>.
     </p>
     <p id="svc-status" style="font-size:13px; color:var(--ink-soft); margin-bottom:14px;"></p>
 
-    <div class="panel">
-      <div class="section-label first">Manicure</div>
-      <div id="svc-rows-mani"></div>
-      <button class="btn" type="button" onclick="svcAdd('mani')" style="margin-top:12px;">+ Add Mani Service</button>
-    </div>
-
-    <div class="panel">
-      <div class="section-label first">Pedicure</div>
-      <div id="svc-rows-pedi"></div>
-      <button class="btn" type="button" onclick="svcAdd('pedi')" style="margin-top:12px;">+ Add Pedi Service</button>
+    <div class="panel rule-builder">
+      <div class="section-label first">Prices &amp; order</div>
+      <div class="row" style="margin-bottom:10px;">
+        <select id="new-svc-cat" onchange="
+          document.getElementById('new-svc-side').style.display = this.value === 'addon' ? '' : 'none';
+          document.getElementById('new-svc-standalone-wrap').style.display = this.value === 'addon' ? 'none' : '';
+          document.getElementById('new-svc-shortlabel').style.display = (this.value !== 'addon' && document.getElementById('new-svc-standalone').checked) ? '' : 'none';
+        ">
+          <option value="mani">Mani</option>
+          <option value="pedi">Pedi</option>
+          <option value="addon">Add-on</option>
+        </select>
+        <select id="new-svc-side" style="display:none;" title="Which side this add-on applies to">
+          <option value="mani">Applies to: Hands</option>
+          <option value="pedi">Applies to: Feet</option>
+        </select>
+        <input type="text" id="new-svc-name" placeholder="New service name">
+        <input type="number" step="0.01" min="0" id="new-svc-price" placeholder="Price" style="flex:0 0 90px; min-width:90px;">
+        <input type="number" step="1" min="1" id="new-svc-duration" placeholder="Minutes" style="flex:0 0 100px; min-width:100px;">
+        <button class="btn btn-solid" type="button" onclick="svcAddService()">Add service</button>
+      </div>
+      <div class="row" id="new-svc-standalone-wrap" style="margin-bottom:10px; align-items:center;">
+        <label style="font-size:12.5px; color:var(--ink-soft); display:flex; align-items:center; gap:7px; cursor:pointer;">
+          <input type="checkbox" id="new-svc-standalone" onchange="document.getElementById('new-svc-shortlabel').style.display = this.checked ? '' : 'none';">
+          Stand-alone — also offer this as a removal option on the booking page (like Soak Off)
+        </label>
+        <input type="text" id="new-svc-shortlabel" placeholder='Short label (e.g. "Soak Off")' style="display:none; flex:0 0 220px; min-width:180px;">
+      </div>
+      <div style="margin-bottom:14px;">
+        <button type="button" class="add-length-btn" style="width:auto; display:inline-block;" onclick="svcToggleNewVariants()">+ Add variants (e.g. lengths) instead of one flat price</button>
+        <div id="new-svc-variants-wrap" style="display:none; margin-top:10px;">
+          <p style="font-size:12px; color:var(--ink-soft); margin:0 0 10px;">Each variant becomes its own bookable option under this name — e.g. "Acrylic — Short", "Acrylic — Medium". The price/minutes fields above are ignored while variants are on.</p>
+          <div id="new-svc-variant-rows"></div>
+          <button type="button" class="add-length-btn" style="width:auto; display:inline-block;" onclick="svcAddNewVariantRow()">+ Add another variant</button>
+        </div>
+      </div>
+      <div id="price-list"></div>
     </div>
 
     <div class="modal-actions" style="max-width:520px;">
@@ -897,8 +942,16 @@
       const res = await fetch('/.netlify/functions/get-services');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load services');
-      const all = [...(data.mani || []), ...(data.pedi || [])];
-      SERVICES = all.map(s => ({ slug: s.slug, name: s.name, price: s.price }));
+      // Add-ons are included here too (not just mani/pedi) — Complete
+      // Payment/Edit/Add Appointment's service checklists should be able to
+      // add a nail-art add-on as its own line item, same as any other
+      // service.
+      const all = [...(data.mani || []), ...(data.pedi || []), ...(data.addon || [])];
+      // duration is carried along too — Add Appointment sums it across every
+      // checked service to size the calendar block correctly for a
+      // multi-service booking (previously missing here, so it silently fell
+      // back to a flat 60 minutes no matter what was actually checked).
+      SERVICES = all.map(s => ({ slug: s.slug, name: s.name, price: s.price, duration: s.duration }));
       SLUG_TO_SERVICE = {};
       all.forEach(s => { SLUG_TO_SERVICE[s.slug] = s.name; });
       renderLogPaymentServiceCheckboxes();
@@ -946,9 +999,96 @@
   }
 
   // ===== Services tab =====
-  let serviceDraft = { mani: [], pedi: [] };
+  // CATALOG is the single flattened working copy — every mani/pedi/add-on
+  // row as one array, cat normalized to 'Mani'/'Pedi'/'Add-on' — same model
+  // the booking demo used, so editing (variants, standalone, rules) is a
+  // direct port of that. Split back into {mani,pedi,addon} + rules only at
+  // Save time.
+  let CATALOG = [];
   let serviceDraftDirty = false;
   let servicesReturnTo = 'schedule';
+  let addingLengthFor = null;      // "cat|group" currently showing its add-variant form
+  let newServiceVariants = [];     // draft variant rows for the "Add service" form
+  const GROUP_LABELS = { "Acrylic": "Acrylic Full Set", "Gel-X": "Gel-X Full Set" };
+
+  function fmtMoney(n){ return `$${Number(n).toFixed(2)}`; }
+  function fmtDuration(mins){
+    mins = Number(mins);
+    return mins >= 60 ? `${Math.floor(mins/60)}h${mins%60 ? ' '+(mins%60)+'m' : ''}` : `${mins}m`;
+  }
+  function lengthLabel(svc){
+    const parts = svc.name.split('—');
+    return parts.length > 1 ? parts[1].trim() : svc.name;
+  }
+  function buildGroups(){
+    const groups = [];
+    let i = 0;
+    while (i < CATALOG.length){
+      const svc = CATALOG[i];
+      let j = i;
+      while (j < CATALOG.length && CATALOG[j].cat === svc.cat && CATALOG[j].variantGroup === svc.variantGroup) j++;
+      groups.push({ cat: svc.cat, group: svc.variantGroup, items: CATALOG.slice(i, j) });
+      i = j;
+    }
+    return groups;
+  }
+
+  // ---- Per-group allowed add-ons + removal-question toggle ----
+  // Every length/variant in a family (e.g. all of Acrylic's lengths) shares
+  // one allowed-add-ons list and one needs-removal flag — set once on the
+  // group, applied to every item in it. Replaces the old separate add-on
+  // conflict-rules panel; this lives right on the service itself instead.
+  function svcAddonSideForCat(cat){
+    return cat === 'Mani' ? 'mani' : cat === 'Pedi' ? 'pedi' : null;
+  }
+  function svcGroupAllowedAddons(g){
+    const first = g.items[0];
+    return Array.isArray(first.allowedAddons) ? first.allowedAddons : [];
+  }
+  function svcGroupNeedsRemoval(g){
+    return g.items[0].needsRemoval !== false;
+  }
+  function svcToggleAllowedAddon(gi, addonName){
+    const groups = buildGroups();
+    const g = groups[gi];
+    if (!g) return;
+    const current = new Set(svcGroupAllowedAddons(g));
+    if (current.has(addonName)) current.delete(addonName); else current.add(addonName);
+    const list = Array.from(current);
+    g.items.forEach(it => { it.allowedAddons = list; });
+    serviceDraftDirty = true;
+    renderPriceList();
+  }
+  function svcToggleNeedsRemoval(gi){
+    const groups = buildGroups();
+    const g = groups[gi];
+    if (!g) return;
+    const next = !svcGroupNeedsRemoval(g);
+    g.items.forEach(it => { it.needsRemoval = next; });
+    serviceDraftDirty = true;
+    renderPriceList();
+  }
+  function svcAddonAllowPanelHtml(g, gi, headerLabel){
+    if ((g.cat !== 'Mani' && g.cat !== 'Pedi') || g.items[0].standalone) return '';
+    const side = svcAddonSideForCat(g.cat);
+    const addons = CATALOG.filter(s => s.cat === 'Add-on' && s.side === side);
+    const allowed = new Set(svcGroupAllowedAddons(g));
+    const needsRemoval = svcGroupNeedsRemoval(g);
+    return `
+      <div class="price-row-addons" style="padding:10px 14px 14px 14px; border:1px solid var(--line); border-top:none; background:var(--cream); margin-bottom:10px;">
+        <div style="font-size:12px; color:var(--ink-soft); margin-bottom:8px;">Add-ons allowed with ${escapeAttr(headerLabel)}:</div>
+        <div style="display:flex; flex-wrap:wrap; gap:6px 14px; margin-bottom:10px;">
+          ${addons.length ? addons.map(a => `
+            <label class="addon-check-row" style="font-size:12.5px;">
+              <input type="checkbox" ${allowed.has(a.name) ? 'checked' : ''} onchange="svcToggleAllowedAddon(${gi}, '${escapeAttr(a.name).replace(/'/g, "\\'")}')"> ${escapeAttr(a.name)}
+            </label>`).join('') : `<span style="font-size:12px; color:var(--ink-soft);">No add-ons on this side yet.</span>`}
+        </div>
+        <label style="font-size:12.5px; color:var(--ink-soft); display:flex; align-items:center; gap:7px; cursor:pointer;">
+          <input type="checkbox" ${needsRemoval ? 'checked' : ''} onchange="svcToggleNeedsRemoval(${gi})">
+          Ask the soak-off removal question (no soak / soak off / foreign soak off) for this service
+        </label>
+      </div>`;
+  }
 
   async function openServicesTab(returnTo){
     servicesReturnTo = returnTo || 'schedule';
@@ -963,10 +1103,14 @@
       const res = await fetch('/.netlify/functions/get-services');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load services');
-      serviceDraft = { mani: data.mani || [], pedi: data.pedi || [] };
+      CATALOG = [
+        ...(data.mani || []).map(s => ({ ...s, cat: 'Mani' })),
+        ...(data.pedi || []).map(s => ({ ...s, cat: 'Pedi' })),
+        ...(data.addon || []).map(s => ({ ...s, cat: 'Add-on' }))
+      ];
       serviceDraftDirty = false;
       status.textContent = '';
-      renderServiceEditor();
+      renderPriceList();
     } catch (err){
       status.textContent = "Couldn't load services: " + err.message;
     }
@@ -984,64 +1128,290 @@
     }
   }
 
-  function renderServiceEditor(){
-    ['mani', 'pedi'].forEach(cat => {
-      const container = document.getElementById('svc-rows-' + cat);
-      container.innerHTML = serviceDraft[cat].map((svc, i) => `
-        <div class="svc-edit-row">
-          <input class="svc-name-input" type="text" value="${escapeAttr(svc.name)}" placeholder="Service name"
-            oninput="svcField('${cat}', ${i}, 'name', this.value)">
-          <span class="svc-unit">$</span>
-          <input class="svc-price-input" type="number" step="0.01" min="0" value="${svc.price}" placeholder="Price"
-            oninput="svcField('${cat}', ${i}, 'price', this.value)">
-          <input class="svc-dur-input" type="number" step="5" min="0" value="${svc.duration}" placeholder="Mins"
-            oninput="svcField('${cat}', ${i}, 'duration', this.value)">
-          <span class="svc-unit">min</span>
-          <div class="svc-row-btns">
-            <button type="button" title="Move up" onclick="svcMove('${cat}', ${i}, -1)" ${i===0?'disabled':''}>&uarr;</button>
-            <button type="button" title="Move down" onclick="svcMove('${cat}', ${i}, 1)" ${i===serviceDraft[cat].length-1?'disabled':''}>&darr;</button>
-            <button type="button" class="danger" title="Remove" onclick="svcRemove('${cat}', ${i})">&times;</button>
-          </div>
-        </div>
-      `).join('') || `<p style="font-size:13px; color:var(--ink-soft);">No services yet — add one below.</p>`;
+  function renderPriceList(){
+    const el = document.getElementById('price-list');
+    let html = '';
+    let lastCat = null;
+    const groups = buildGroups();
+    groups.forEach((g, gi) => {
+      if (g.cat !== lastCat){
+        html += `<div class="section-label${lastCat ? '' : ' first'}" style="margin-top:${lastCat ? '22px' : '0'};">${g.cat === 'Add-on' ? 'Add-ons' : g.cat}</div>`;
+        lastCat = g.cat;
+      }
+      const prevSameCat = gi > 0 && groups[gi - 1].cat === g.cat;
+      const nextSameCat = gi < groups.length - 1 && groups[gi + 1].cat === g.cat;
+      const orderBtns = `
+        <div class="order-btns">
+          <button type="button" onclick="svcMoveGroup(${gi}, -1)" ${prevSameCat ? '' : 'disabled'} title="Move up">&#9650;</button>
+          <button type="button" onclick="svcMoveGroup(${gi}, 1)" ${nextSameCat ? '' : 'disabled'} title="Move down">&#9660;</button>
+        </div>`;
+      const groupKey = g.cat + '|' + g.group;
+      const isMulti = g.items.length > 1;
+      const headerLabel = GROUP_LABELS[g.group] || g.group;
+
+      if (isMulti){
+        html += `
+          <div class="price-row price-row-group">
+            ${orderBtns}
+            <div class="p-name">${escapeAttr(headerLabel)}<small>${g.items.length} variants — price each below</small></div>
+          </div>`;
+        g.items.forEach(it => {
+          const idx = CATALOG.indexOf(it);
+          html += `
+            <div class="price-row price-subrow">
+              <div class="order-btns"></div>
+              <div class="p-name" style="padding-left:34px;">${escapeAttr(lengthLabel(it))}<small>${fmtDuration(it.duration)}</small></div>
+              <div class="p-price"><span>$</span>
+                <input type="number" step="0.01" min="0" value="${it.price}" onchange="svcUpdatePrice(${idx}, this.value)">
+              </div>
+              <button type="button" class="remove-btn" title="Remove this variant" onclick="svcRemoveService(${idx})">&times;</button>
+            </div>`;
+        });
+      } else {
+        const svc = g.items[0];
+        const idx = CATALOG.indexOf(svc);
+        const tag = svc.standalone
+          ? ` <span style="font-size:10px; letter-spacing:0.05em; color:var(--gold-deep); border:1px solid var(--gold); padding:2px 7px; vertical-align:middle;">STAND-ALONE — also offered as removal on booking</span>`
+          : (svc.side ? ` <span style="font-size:10px; letter-spacing:0.05em; color:var(--ink-soft); border:1px solid var(--line); padding:2px 7px; vertical-align:middle;">${svc.side === 'mani' ? 'HANDS' : 'FEET'}</span>` : '');
+        html += `
+          <div class="price-row">
+            ${orderBtns}
+            <div class="p-name">${escapeAttr(svc.name)}${tag}<small>${fmtDuration(svc.duration)}</small></div>
+            <div class="p-price"><span>$</span>
+              <input type="number" step="0.01" min="0" value="${svc.price}" onchange="svcUpdatePrice(${idx}, this.value)">
+            </div>
+            <button type="button" class="remove-btn" title="Remove this service" onclick="svcRemoveService(${idx})">&times;</button>
+          </div>`;
+      }
+
+      html += svcAddonAllowPanelHtml(g, gi, headerLabel);
+
+      if (addingLengthFor === groupKey){
+        if (isMulti){
+          html += `
+            <div class="add-length-form">
+              <input type="text" class="len-label" id="len-label-${gi}" placeholder="Variant label, e.g. XXL">
+              <input type="number" step="0.01" min="0" class="len-num" id="len-price-${gi}" placeholder="Price">
+              <input type="number" step="1" min="1" class="len-num" id="len-duration-${gi}" placeholder="Minutes">
+              <button type="button" onclick="svcConfirmAddLength('${g.cat}', '${g.group.replace(/'/g, "\\'")}', ${gi})">Add</button>
+              <button type="button" style="background:var(--white); color:var(--ink-soft); border:1px solid var(--line);" onclick="svcToggleAddLength('${g.cat}', '${g.group.replace(/'/g, "\\'")}')">Cancel</button>
+            </div>`;
+        } else {
+          html += `
+            <div class="add-length-form">
+              <input type="text" class="len-label" id="len-existing-label-${gi}" placeholder="Label for the current version, e.g. Regular">
+              <input type="text" class="len-label" id="len-label-${gi}" placeholder="New variant label, e.g. Deluxe">
+              <input type="number" step="0.01" min="0" class="len-num" id="len-price-${gi}" placeholder="Price">
+              <input type="number" step="1" min="1" class="len-num" id="len-duration-${gi}" placeholder="Minutes">
+              <button type="button" onclick="svcConfirmAddLength('${g.cat}', '${g.group.replace(/'/g, "\\'")}', ${gi})">Add</button>
+              <button type="button" style="background:var(--white); color:var(--ink-soft); border:1px solid var(--line);" onclick="svcToggleAddLength('${g.cat}', '${g.group.replace(/'/g, "\\'")}')">Cancel</button>
+            </div>`;
+        }
+      } else {
+        html += `<button type="button" class="add-length-btn" onclick="svcToggleAddLength('${g.cat}', '${g.group.replace(/'/g, "\\'")}')">+ Add a variant${isMulti ? ' to ' + escapeAttr(headerLabel) : ''}</button>`;
+      }
     });
+    el.innerHTML = html || `<p style="font-size:13px; color:var(--ink-soft);">No services yet — add one above.</p>`;
   }
 
-  function svcField(cat, idx, field, value){
-    if (!serviceDraft[cat][idx]) return;
-    serviceDraft[cat][idx][field] = (field === 'price' || field === 'duration') ? parseFloat(value) || 0 : value;
+  function svcMoveGroup(gi, dir){
+    const groups = buildGroups();
+    const gj = gi + dir;
+    if (gj < 0 || gj >= groups.length) return;
+    if (groups[gi].cat !== groups[gj].cat) return;
+    const tmp = groups[gi]; groups[gi] = groups[gj]; groups[gj] = tmp;
+    CATALOG = [].concat(...groups.map(g => g.items));
     serviceDraftDirty = true;
+    renderPriceList();
   }
 
-  function svcMove(cat, idx, dir){
-    const list = serviceDraft[cat];
-    const target = idx + dir;
-    if (target < 0 || target >= list.length) return;
-    [list[idx], list[target]] = [list[target], list[idx]];
+  function svcUpdatePrice(i, value){
+    const price = parseFloat(value);
+    if (isNaN(price) || price < 0){ renderPriceList(); return; }
+    CATALOG[i].price = price;
     serviceDraftDirty = true;
-    renderServiceEditor();
+    renderPriceList();
   }
 
-  function svcRemove(cat, idx){
-    serviceDraft[cat].splice(idx, 1);
-    serviceDraftDirty = true;
-    renderServiceEditor();
+  function svcInsertAfterCategory(item){
+    let lastIdx = -1;
+    for (let k = 0; k < CATALOG.length; k++) if (CATALOG[k].cat === item.cat) lastIdx = k;
+    if (lastIdx === -1) CATALOG.push(item); else CATALOG.splice(lastIdx + 1, 0, item);
+  }
+  function svcInsertAfterFamily(item){
+    let lastIdx = -1;
+    for (let k = 0; k < CATALOG.length; k++) if (CATALOG[k].cat === item.cat && CATALOG[k].variantGroup === item.variantGroup) lastIdx = k;
+    if (lastIdx === -1) svcInsertAfterCategory(item); else CATALOG.splice(lastIdx + 1, 0, item);
   }
 
-  function svcAdd(cat){
-    serviceDraft[cat].push({ name: '', price: 0, duration: 60 });
+  function svcToggleNewVariants(){
+    const wrap = document.getElementById('new-svc-variants-wrap');
+    const turningOn = wrap.style.display === 'none';
+    wrap.style.display = turningOn ? '' : 'none';
+    document.getElementById('new-svc-price').style.display = turningOn ? 'none' : '';
+    document.getElementById('new-svc-duration').style.display = turningOn ? 'none' : '';
+    newServiceVariants = turningOn ? [{ label: '', price: '', duration: '' }, { label: '', price: '', duration: '' }] : [];
+    svcRenderNewVariantRows();
+  }
+  function svcAddNewVariantRow(){
+    newServiceVariants.push({ label: '', price: '', duration: '' });
+    svcRenderNewVariantRows();
+  }
+  function svcRemoveNewVariantRow(i){
+    newServiceVariants.splice(i, 1);
+    svcRenderNewVariantRows();
+  }
+  function svcUpdateNewVariant(i, field, value){
+    newServiceVariants[i][field] = value;
+  }
+  function svcRenderNewVariantRows(){
+    const el = document.getElementById('new-svc-variant-rows');
+    el.innerHTML = newServiceVariants.map((v, i) => `
+      <div class="add-length-form" style="border-top:1px solid var(--line); margin-bottom:8px;">
+        <input type="text" class="len-label" placeholder="Label, e.g. Short" value="${escapeAttr(v.label)}" oninput="svcUpdateNewVariant(${i}, 'label', this.value)">
+        <input type="number" step="0.01" min="0" class="len-num" placeholder="Price" value="${escapeAttr(v.price)}" oninput="svcUpdateNewVariant(${i}, 'price', this.value)">
+        <input type="number" step="1" min="1" class="len-num" placeholder="Minutes" value="${escapeAttr(v.duration)}" oninput="svcUpdateNewVariant(${i}, 'duration', this.value)">
+        <button type="button" class="remove-btn" style="background:var(--white); border:1px solid var(--line);" title="Remove this variant row" onclick="svcRemoveNewVariantRow(${i})">&times;</button>
+      </div>`).join('');
+  }
+
+  function svcAddService(){
+    const catSel = document.getElementById('new-svc-cat').value; // 'mani'|'pedi'|'addon'
+    const cat = catSel === 'mani' ? 'Mani' : catSel === 'pedi' ? 'Pedi' : 'Add-on';
+    const name = document.getElementById('new-svc-name').value.trim();
+    if (!name){ showToast('Give the new service a name.', true); return; }
+    if (CATALOG.some(s => s.name.toLowerCase() === name.toLowerCase())){ showToast('A service with that name already exists.', true); return; }
+
+    const usingVariants = document.getElementById('new-svc-variants-wrap').style.display !== 'none';
+    let newItems = [];
+
+    if (usingVariants){
+      if (newServiceVariants.length < 1){ showToast('Add at least one variant, or turn variants off.', true); return; }
+      const seen = new Set();
+      for (const v of newServiceVariants){
+        const label = (v.label || '').trim();
+        const price = parseFloat(v.price);
+        const duration = parseInt(v.duration, 10);
+        if (!label){ showToast('Give every variant a label.', true); return; }
+        if (isNaN(price) || price < 0){ showToast(`Enter a valid price for "${label}".`, true); return; }
+        if (isNaN(duration) || duration <= 0){ showToast(`Enter a valid duration for "${label}".`, true); return; }
+        const fullName = `${name} — ${label}`;
+        if (seen.has(fullName.toLowerCase()) || CATALOG.some(s => s.name.toLowerCase() === fullName.toLowerCase())){ showToast(`Variant "${label}" is a duplicate.`, true); return; }
+        seen.add(fullName.toLowerCase());
+        newItems.push({ cat, variantGroup: name, name: fullName, price, duration });
+      }
+    } else {
+      const price = parseFloat(document.getElementById('new-svc-price').value);
+      const duration = parseInt(document.getElementById('new-svc-duration').value, 10);
+      if (isNaN(price) || price < 0){ showToast('Enter a valid price.', true); return; }
+      if (isNaN(duration) || duration <= 0){ showToast('Enter a valid duration in minutes.', true); return; }
+      newItems.push({ cat, variantGroup: name, name, price, duration });
+    }
+
+    if (cat === 'Add-on'){
+      const side = document.getElementById('new-svc-side').value;
+      newItems.forEach(it => it.side = side);
+    } else if (document.getElementById('new-svc-standalone').checked){
+      const shortLabel = document.getElementById('new-svc-shortlabel').value.trim();
+      newItems.forEach(it => { it.standalone = true; it.needsRemoval = false; it.allowedAddons = []; if (shortLabel) it.shortLabel = shortLabel; });
+    } else {
+      // Default a brand-new mani/pedi service to "every add-on on this
+      // side is allowed, removal question on" — the admin can narrow it
+      // from the Services tab right after adding it.
+      const side = cat === 'Mani' ? 'mani' : 'pedi';
+      const sideAddonNames = CATALOG.filter(s => s.cat === 'Add-on' && s.side === side).map(s => s.name);
+      newItems.forEach(it => { it.needsRemoval = true; it.allowedAddons = sideAddonNames.slice(); });
+    }
+
+    newItems.forEach(it => svcInsertAfterCategory(it));
+
+    document.getElementById('new-svc-name').value = '';
+    document.getElementById('new-svc-price').value = '';
+    document.getElementById('new-svc-duration').value = '';
+    document.getElementById('new-svc-standalone').checked = false;
+    document.getElementById('new-svc-shortlabel').value = '';
+    document.getElementById('new-svc-shortlabel').style.display = 'none';
+    document.getElementById('new-svc-variants-wrap').style.display = 'none';
+    document.getElementById('new-svc-price').style.display = '';
+    document.getElementById('new-svc-duration').style.display = '';
+    newServiceVariants = [];
+    svcRenderNewVariantRows();
+
     serviceDraftDirty = true;
-    renderServiceEditor();
-    const rows = document.querySelectorAll('#svc-rows-' + cat + ' .svc-edit-row');
-    const last = rows[rows.length - 1];
-    if (last) last.querySelector('.svc-name-input').focus();
+    renderPriceList();
+    showToast(`Added "${name}"${newItems.length > 1 ? ` with ${newItems.length} variants` : ''}.`);
+  }
+
+  function svcRemoveService(i){
+    const svc = CATALOG[i];
+    if (!confirm(`Remove "${svc.name}"? This can't be undone here — Save Changes applies it for real.`)) return;
+    CATALOG.splice(i, 1);
+    // If an add-on gets removed, drop its name from every mani/pedi
+    // service's allowed-add-ons list too, so a future add-on that happens
+    // to reuse the same name doesn't silently inherit stale permissions.
+    if (svc.cat === 'Add-on'){
+      CATALOG.forEach(s => {
+        if (Array.isArray(s.allowedAddons)) s.allowedAddons = s.allowedAddons.filter(n => n !== svc.name);
+      });
+    }
+    serviceDraftDirty = true;
+    renderPriceList();
+  }
+
+  function svcToggleAddLength(cat, group){
+    const key = cat + '|' + group;
+    addingLengthFor = (addingLengthFor === key) ? null : key;
+    renderPriceList();
+  }
+
+  function svcConfirmAddLength(cat, group, gi){
+    const groups = buildGroups();
+    const g = groups[gi];
+    const isMulti = g && g.items.length > 1;
+
+    const label = document.getElementById(`len-label-${gi}`).value.trim();
+    const price = parseFloat(document.getElementById(`len-price-${gi}`).value);
+    const duration = parseInt(document.getElementById(`len-duration-${gi}`).value, 10);
+    if (!label){ showToast('Give the new variant a label, e.g. "XXL".', true); return; }
+    if (isNaN(price) || price < 0){ showToast('Enter a valid price.', true); return; }
+    if (isNaN(duration) || duration <= 0){ showToast('Enter a valid duration in minutes.', true); return; }
+
+    if (!isMulti){
+      const existingLabelEl = document.getElementById(`len-existing-label-${gi}`);
+      const existingLabel = existingLabelEl ? existingLabelEl.value.trim() : '';
+      if (!existingLabel){ showToast('Give the current version a label too, e.g. "Regular".', true); return; }
+      const base = g.items[0];
+      const oldName = base.name;
+      const newBaseName = `${group} — ${existingLabel}`;
+      if (newBaseName.toLowerCase() !== oldName.toLowerCase() && CATALOG.some(s => s !== base && s.name.toLowerCase() === newBaseName.toLowerCase())){
+        showToast('That label is already used.', true); return;
+      }
+      base.name = newBaseName;
+    }
+
+    const fullName = `${group} — ${label}`;
+    if (CATALOG.some(s => s.name.toLowerCase() === fullName.toLowerCase())){ showToast('That variant already exists.', true); return; }
+    // New variant inherits the family's existing allowed-add-ons/removal
+    // setting (Mani/Pedi) and side (Add-on) — this was a pre-existing gap
+    // (a new Add-on variant never got a `side`, which made it invisible to
+    // both the admin's side-filtered allow-list panel and the booking
+    // page's per-side add-ons section) — now fixed by carrying it over too.
+    const baseItem = g.items[0];
+    const allowedAddons = Array.isArray(baseItem.allowedAddons) ? baseItem.allowedAddons.slice() : [];
+    const needsRemoval = baseItem.needsRemoval !== false;
+    const side = baseItem.side || null;
+    svcInsertAfterFamily({ cat, variantGroup: group, name: fullName, price, duration, allowedAddons, needsRemoval, side });
+    addingLengthFor = null;
+    serviceDraftDirty = true;
+    renderPriceList();
+    showToast(`Added "${fullName}".`);
   }
 
   async function svcSaveAll(){
     const status = document.getElementById('svc-status');
-    const badRow = ['mani', 'pedi'].some(cat => serviceDraft[cat].some(s => !String(s.name).trim() || !(s.price > 0)));
+    const badRow = CATALOG.some(s => !String(s.name).trim() || !(s.price >= 0) || !(s.duration > 0));
     if (badRow){
-      status.textContent = "Every service needs a name and a price greater than $0.";
+      status.textContent = "Every service needs a name, a price of $0 or more, and a duration greater than 0 minutes.";
       return;
     }
     const btn = document.getElementById('svc-save-btn');
@@ -1049,15 +1419,18 @@
     btn.textContent = 'Saving…';
     status.textContent = '';
     try {
+      const mani = CATALOG.filter(s => s.cat === 'Mani').map(s => ({ name: s.name, price: s.price, duration: s.duration, variantGroup: s.variantGroup, standalone: !!s.standalone, shortLabel: s.shortLabel || '', allowedAddons: Array.isArray(s.allowedAddons) ? s.allowedAddons : [], needsRemoval: s.needsRemoval !== false }));
+      const pedi = CATALOG.filter(s => s.cat === 'Pedi').map(s => ({ name: s.name, price: s.price, duration: s.duration, variantGroup: s.variantGroup, standalone: !!s.standalone, shortLabel: s.shortLabel || '', allowedAddons: Array.isArray(s.allowedAddons) ? s.allowedAddons : [], needsRemoval: s.needsRemoval !== false }));
+      const addon = CATALOG.filter(s => s.cat === 'Add-on').map(s => ({ name: s.name, price: s.price, duration: s.duration, variantGroup: s.variantGroup, side: s.side }));
       const res = await fetch('/.netlify/functions/save-services', {
         method: 'POST',
         headers: apiHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ mani: serviceDraft.mani, pedi: serviceDraft.pedi })
+        body: JSON.stringify({ mani, pedi, addon })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to save services');
       showToast('Services saved — the booking page now shows the new menu.');
-      await loadServiceCatalog(); // so Complete Payment / Edit checklists reflect the change right away
+      await loadServiceCatalog(); // so Complete Payment / Edit / Add Appointment checklists reflect the change right away
       await openServicesTab(servicesReturnTo); // reload fresh from the database to confirm, keeping the right "Back to" label
     } catch (err){
       status.textContent = "Couldn't save: " + err.message;
