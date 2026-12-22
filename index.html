@@ -1322,21 +1322,28 @@
     let html = '';
     if (maniBase){
       html += `<div class="removal-section"><h3>Mani — ${escapeHtml(maniBase.name)}</h3>`;
+      // A stand-alone removal-only visit (Soak Off, Foreign Soak Off) has
+      // nothing to add on to — skip the add-ons section entirely rather
+      // than showing an empty "Mani add-ons" heading with nothing under it.
       if (maniBase.standalone){
-        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
-      } else if (maniBase.needsRemoval !== false){
-        html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Mani', maniRemoval)}`;
+        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p></div>`;
+      } else {
+        if (maniBase.needsRemoval !== false){
+          html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Mani', maniRemoval)}`;
+        }
+        html += `</div><div class="cat-label">Mani add-ons</div><div id="addon-rows-mani"></div>`;
       }
-      html += `</div><div class="cat-label">Mani add-ons</div><div id="addon-rows-mani"></div>`;
     }
     if (pediBase){
       html += `<div class="removal-section" style="margin-top:${maniBase ? '26px' : '0'};"><h3>Pedi — ${escapeHtml(pediBase.name)}</h3>`;
       if (pediBase.standalone){
-        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
-      } else if (pediBase.needsRemoval !== false){
-        html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Pedi', pediRemoval)}`;
+        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p></div>`;
+      } else {
+        if (pediBase.needsRemoval !== false){
+          html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Pedi', pediRemoval)}`;
+        }
+        html += `</div><div class="cat-label">Pedi add-ons</div><div id="addon-rows-pedi"></div>`;
       }
-      html += `</div><div class="cat-label">Pedi add-ons</div><div id="addon-rows-pedi"></div>`;
     }
     if (!maniBase && !pediBase){
       html = `<div class="wiz-hint">Go back and pick a mani or pedi service first — add-ons and removals are set up per side.</div>`;
