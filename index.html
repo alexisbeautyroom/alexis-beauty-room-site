@@ -505,7 +505,7 @@
       </div>
       <div class="hero-meta">
         <div id="hours-hero-list" style="display:contents;"></div>
-        <div><b>Deposit</b>50% required per service</div>
+        <div><b>Deposit</b>50% required at booking</div>
       </div>
     </div>
     <div class="hero-art">
@@ -790,7 +790,7 @@
         <p>By booking, you're agreeing to these policies. Please communicate as needed — we're understanding, just keep us in the loop.</p>
       </div>
       <ul class="policy-list">
-        <li><span class="mark">—</span><span>A <b>50% deposit</b> is due at booking, charged per service — mani and pedi are deposited separately.</span></li>
+        <li><span class="mark">—</span><span>A <b>50% deposit</b> is due at booking — one combined deposit covering everything you book.</span></li>
         <li><span class="mark">—</span><span>A <b>card on file is required</b> to secure your appointment, covering a <b>50% cancellation or no‑show fee</b> if needed.</span></li>
         <li><span class="mark">—</span><span>To reschedule, give at least <b>36 hours' notice</b>. Canceling inside 36 hours is treated as a late cancellation.</span></li>
         <li><span class="mark">—</span><span>Running <b>8–10 minutes late</b> adds a <b>$10 late fee</b>. More than 10 minutes late, and the appointment is canceled — the cancellation fee applies.</span></li>
@@ -845,7 +845,7 @@
     <div class="faq-list">
       <div class="faq-item open">
         <button class="faq-q">Do I need a deposit to book?<span class="plus">+</span></button>
-        <div class="faq-a"><p>Yes — a 50% deposit is due at booking, charged per service. Booking a mani and a pedi together means a deposit for each.</p></div>
+        <div class="faq-a"><p>Yes — a 50% deposit is due at booking. If you book a mani and a pedi together, it's one combined deposit covering both, not a separate charge for each.</p></div>
       </div>
       <div class="faq-item">
         <button class="faq-q">Why do you need a card on file?<span class="plus">+</span></button>
@@ -861,7 +861,7 @@
       </div>
       <div class="faq-item">
         <button class="faq-q">What happens if I'm running late?<span class="plus">+</span></button>
-        <div class="faq-a"><p>8–10 minutes late adds a $10 late fee. More than 10 minutes, and the appointment is canceled with a $30 cancellation fee.</p></div>
+        <div class="faq-a"><p>8–10 minutes late adds a $10 late fee. More than 10 minutes, and the appointment is canceled — the 50% cancellation fee applies.</p></div>
       </div>
       <div class="faq-item">
         <button class="faq-q">Do you remove sets from another salon?<span class="plus">+</span></button>
@@ -1322,21 +1322,28 @@
     let html = '';
     if (maniBase){
       html += `<div class="removal-section"><h3>Mani — ${escapeHtml(maniBase.name)}</h3>`;
+      // A stand-alone removal-only visit (Soak Off, Foreign Soak Off) has
+      // nothing to add on to — skip the add-ons section entirely rather
+      // than showing an empty "Mani add-ons" heading with nothing under it.
       if (maniBase.standalone){
-        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
-      } else if (maniBase.needsRemoval !== false){
-        html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Mani', maniRemoval)}`;
+        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p></div>`;
+      } else {
+        if (maniBase.needsRemoval !== false){
+          html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Mani', maniRemoval)}`;
+        }
+        html += `</div><div class="cat-label">Mani add-ons</div><div id="addon-rows-mani"></div>`;
       }
-      html += `</div><div class="cat-label">Mani add-ons</div><div id="addon-rows-mani"></div>`;
     }
     if (pediBase){
       html += `<div class="removal-section" style="margin-top:${maniBase ? '26px' : '0'};"><h3>Pedi — ${escapeHtml(pediBase.name)}</h3>`;
       if (pediBase.standalone){
-        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p>`;
-      } else if (pediBase.needsRemoval !== false){
-        html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Pedi', pediRemoval)}`;
+        html += `<p class="removal-sub">This is already just a removal visit — nothing further needed here.</p></div>`;
+      } else {
+        if (pediBase.needsRemoval !== false){
+          html += `<p class="removal-sub">Need your old set removed first?</p>${removalGroupHtml('Pedi', pediRemoval)}`;
+        }
+        html += `</div><div class="cat-label">Pedi add-ons</div><div id="addon-rows-pedi"></div>`;
       }
-      html += `</div><div class="cat-label">Pedi add-ons</div><div id="addon-rows-pedi"></div>`;
     }
     if (!maniBase && !pediBase){
       html = `<div class="wiz-hint">Go back and pick a mani or pedi service first — add-ons and removals are set up per side.</div>`;
@@ -1570,7 +1577,7 @@
       <div class="recap-row" style="color:var(--gold-deep); font-weight:600;"><span>Deposit due at booking</span><b>${fmtMoney(t.deposit)}</b></div>`;
   }
 
-  function showWizStep(n){
+  function showWizStep(n, scroll = true){
     currentWizStep = n;
     document.querySelectorAll('.wiz-panel').forEach(p => p.hidden = (parseInt(p.dataset.panel) !== n));
     document.querySelectorAll('.wiz-step').forEach(s => {
@@ -1591,7 +1598,7 @@
     // manually scrolled back up. Bring the top of the wizard into view on
     // every step change so each new step always starts visible.
     const wizard = document.getElementById('booking-wizard');
-    if (wizard) wizard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (wizard && scroll) wizard.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   document.getElementById('wiz-back').addEventListener('click', () => {
@@ -1809,18 +1816,24 @@
         document.getElementById('payment-step').hidden = true;
         document.getElementById('confirm-summary').innerHTML =
           `<div class="cs-row"><span>Your deposit payment succeeded, but we couldn't finalize the appointment automatically. Don't worry — your payment went through and we'll confirm your spot directly. If you don't hear from us within a day, please reach out.</span></div>`;
+        document.getElementById('confirm-summary').scrollIntoView({ behavior: 'smooth', block: 'start' });
         return;
       }
     } catch (confirmErr){
       document.getElementById('payment-step').hidden = true;
       document.getElementById('confirm-summary').innerHTML =
         `<div class="cs-row"><span>Your deposit payment succeeded, but we couldn't finalize the appointment automatically. Don't worry — your payment went through and we'll confirm your spot directly. If you don't hear from us within a day, please reach out.</span></div>`;
+      document.getElementById('confirm-summary').scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
 
     document.getElementById('payment-step').hidden = true;
     document.getElementById('confirm-summary').innerHTML =
       `<div class="cs-row"><span>All set! Your appointment and deposit are confirmed — see you then.</span></div>`;
+    // Stripe's Payment Element can leave the page scrolled to wherever it
+    // was mid-payment (e.g. scrolled to a card field) — force the success
+    // message into view rather than leaving the client to find it.
+    document.getElementById('confirm-summary').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // Both fetches run in parallel, but renderDateGrid() needs STUDIO_HOURS
@@ -1831,7 +1844,9 @@
     loadServices();
     loadBlockedDates();
     renderDateGrid();
-    showWizStep(1);
+    // Just setting up the initial view on page load — don't yank the page
+    // down to the wizard before the visitor has even clicked "Book Now".
+    showWizStep(1, false);
   });
 
   // FAQ accordion

@@ -77,6 +77,11 @@
   .filter-row{ display:flex; gap:14px; align-items:end; flex-wrap:wrap; }
   .filter-row .field{ display:flex; flex-direction:column; gap:6px; }
   .filter-row label{ font-size:11px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-soft); }
+  .status-filter-row{ display:flex; gap:16px; flex-wrap:wrap; }
+  .status-filter-row label{
+    display:flex; align-items:center; gap:6px; font-size:13px; letter-spacing:normal;
+    text-transform:none; color:var(--ink); white-space:nowrap; cursor:pointer;
+  }
   .filter-row input, .filter-row select{
     padding:9px 12px; border:1px solid var(--line); background:var(--cream); font-size:13.5px;
     font-family:'Work Sans',sans-serif;
@@ -662,7 +667,21 @@
           <label>To</label>
           <input type="date" id="sched-to">
         </div>
-        <button class="btn btn-solid" onclick="loadSchedule()">Load</button>
+        <div class="field" style="flex-direction:row; align-items:center;">
+          <button class="btn btn-solid" onclick="loadSchedule()">Load</button>
+        </div>
+      </div>
+      <div class="filter-row" style="margin-top:14px;">
+        <div class="field" style="gap:10px;">
+          <label>Show</label>
+          <div class="status-filter-row">
+            <label><input type="checkbox" id="sched-filter-confirmed" checked onchange="renderScheduleList()"> Confirmed</label>
+            <label><input type="checkbox" id="sched-filter-pending" checked onchange="renderScheduleList()"> Pending payment</label>
+            <label><input type="checkbox" id="sched-filter-logged" checked onchange="renderScheduleList()"> Completed</label>
+            <label><input type="checkbox" id="sched-filter-cancelled" checked onchange="renderScheduleList()"> Cancelled</label>
+            <label><input type="checkbox" id="sched-filter-noshow" checked onchange="renderScheduleList()"> No-show</label>
+          </div>
+        </div>
       </div>
       <p id="sched-status" style="margin-top:14px; font-size:13px; color:var(--ink-soft);"></p>
     </div>
@@ -987,9 +1006,14 @@
     document.getElementById('schedule-view').style.display = 'block';
     const today = new Date();
     const weekAgo = new Date(today); weekAgo.setDate(today.getDate() - 7);
-    const weekAhead = new Date(today); weekAhead.setDate(today.getDate() + 7);
+    // Default view: the last 7 days plus everything booked into the future.
+    // There's no real "forever" to ask the server for, so reach out 2 years —
+    // far beyond the 4-week online booking window or anything she'd add by
+    // hand — while still leaving the From/To boxes free for her to type any
+    // other range she wants and hit Load.
+    const farFuture = new Date(today); farFuture.setFullYear(today.getFullYear() + 2);
     document.getElementById('sched-from').value = toDateStr(weekAgo);
-    document.getElementById('sched-to').value = toDateStr(weekAhead);
+    document.getElementById('sched-to').value = toDateStr(farFuture);
     loadSchedule();
   }
   async function closeSchedule(){
@@ -2083,13 +2107,33 @@
     window.removeEventListener('scroll', noteScrollHandler);
   }
 
+  // scheduleBookings always holds everything fetched for the current date
+  // range (every status Supabase returned, 'expired' already excluded
+  // server-side). The Show checkboxes filter which of those actually
+  // render, without needing to re-fetch — so toggling them is instant.
+  function getScheduleStatusFilter(){
+    return {
+      confirmed: document.getElementById('sched-filter-confirmed').checked,
+      pending: document.getElementById('sched-filter-pending').checked,
+      logged: document.getElementById('sched-filter-logged').checked,
+      cancelled: document.getElementById('sched-filter-cancelled').checked,
+      no_show: document.getElementById('sched-filter-noshow').checked
+    };
+  }
+
   function renderScheduleList(){
     const container = document.getElementById('schedule-list');
+    const statusFilter = getScheduleStatusFilter();
+    const filtered = scheduleBookings.filter(b => statusFilter[b.status] !== false);
     if (scheduleBookings.length === 0){
       container.innerHTML = `<p style="color:var(--ink-soft); font-style:italic;">No appointments in this range.</p>`;
       return;
     }
-    container.innerHTML = scheduleBookings.map(b => {
+    if (filtered.length === 0){
+      container.innerHTML = `<p style="color:var(--ink-soft); font-style:italic;">No appointments match the selected filters.</p>`;
+      return;
+    }
+    container.innerHTML = filtered.map(b => {
       const start = new Date(b.start);
       // b.title is the name frozen onto this appointment at booking time — always
       // trust that first. The live SLUG_TO_SERVICE map only fills in a name for
