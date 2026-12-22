@@ -30,9 +30,17 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid JSON body' }) };
   }
 
-  const { email, name, appointmentId } = payload;
+  const { email, name, phone, firstName, lastName, appointmentId } = payload;
   if (!appointmentId || !email) {
     return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required fields: appointmentId, email' }) };
+  }
+  // Catch an obviously malformed email here too (defense in depth — the
+  // booking page already checks this before letting the customer continue)
+  // so a bad address fails with a clean message instead of Stripe's own
+  // raw "Invalid email address: ..." error, which index.html uses to decide
+  // whether to send the customer back to fix their contact info.
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid email address.' }) };
   }
 
   const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -63,6 +71,34 @@ exports.handler = async (event) => {
     }
     const amount = Number(appt.deposit_amount);
     const serviceName = appt.service_name;
+
+    // Keep the appointment's own contact info in sync with whatever was
+    // just submitted. Matters most when this is a RETRY after an earlier
+    // attempt failed because of a bad email — create-appointment.js already
+    // stored the original (possibly wrong) contact details, and if we don't
+    // update them here, the admin's calendar keeps showing the typo'd email
+    // forever even after the customer corrects it and successfully pays.
+    // Best-effort: failing to sync this shouldn't block the deposit itself.
+    const contactUpdate = {};
+    if (email) contactUpdate.client_email = email;
+    if (phone) contactUpdate.client_phone = phone;
+    if (firstName) contactUpdate.client_first_name = firstName;
+    if (lastName) contactUpdate.client_last_name = lastName;
+    if (Object.keys(contactUpdate).length > 0) {
+      // Awaited (not fire-and-forget) — a serverless function can get frozen
+      // the moment its handler returns, which would cut this off mid-flight
+      // and make it unreliable if it weren't waited on.
+      try {
+        await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
+          method: 'PATCH',
+          headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(contactUpdate)
+        });
+      } catch (syncErr) {
+        console.error('Could not sync contact info onto appointment:', syncErr.message);
+      }
+    }
+
     // Find an existing Stripe Customer by email, or create a new one.
     // Reusing the same Customer record is what lets us find "the saved card"
     // later when charging the remainder.
