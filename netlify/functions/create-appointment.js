@@ -2,6 +2,19 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 const HOLD_MINUTES = 10;
 
+// Matches the CORS headers every other booking-page function (e.g.
+// create-deposit-intent.js) already sends. This function was missing them
+// entirely — same-origin calls from index.html work fine without them, but
+// any other caller (a different origin, a future client) would get an
+// opaque browser-level CORS failure instead of this function's own error
+// messages, and there was no OPTIONS preflight response either.
+const CORS_HEADERS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Content-Type': 'application/json'
+};
+
 // Same rolling 4-week online-booking window as index.html's calendar and
 // get-availability.js — enforced again here since this is the function
 // that actually creates the booking, so it can't be bypassed by calling
@@ -38,12 +51,25 @@ function toChicagoDateStr(utcDate) {
 }
 
 exports.handler = async (event) => {
+  if (event.httpMethod === 'OPTIONS') {
+    return { statusCode: 200, headers: CORS_HEADERS, body: '' };
+  }
+  if (event.httpMethod !== 'POST') {
+    return { statusCode: 405, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Method not allowed' }) };
+  }
   try {
     const body = JSON.parse(event.body);
-    const { startTime, serviceSlug, firstName, lastName, email, phone } = body;
+    // serviceSlugs is every slug the customer picked across Steps 1-2 —
+    // base mani/pedi service(s), any removal picked, and any add-ons — all
+    // flattened into one list. kept serviceSlug (singular) working too, as
+    // a one-item list, in case anything still calls this the old way.
+    const { startTime, firstName, lastName, email, phone } = body;
+    const serviceSlugs = Array.isArray(body.serviceSlugs) && body.serviceSlugs.length
+      ? body.serviceSlugs
+      : (body.serviceSlug ? [body.serviceSlug] : []);
 
-    if (!startTime || !serviceSlug || !email) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'Missing required fields' }) };
+    if (!startTime || serviceSlugs.length === 0 || !email) {
+      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Missing required fields' }) };
     }
 
     // Validate startTime parses to a real date up front. Without this, a
@@ -52,7 +78,7 @@ exports.handler = async (event) => {
     // 500 "Invalid time value" instead of a clean 400.
     const start = new Date(startTime);
     if (isNaN(start.getTime())) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'Invalid startTime' }) };
+      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'Invalid startTime' }) };
     }
 
     // Emergency "pause all new bookings" switch — if she's flipped this on
@@ -67,26 +93,60 @@ exports.handler = async (event) => {
     if (settingsRow && settingsRow.booking_paused) {
       return {
         statusCode: 400,
+        headers: CORS_HEADERS,
         body: JSON.stringify({ error: settingsRow.booking_paused_message || 'Online booking is temporarily paused — please call or text us to book.' })
       };
     }
 
     // Price, name and duration come from OUR OWN services table, never from
     // the browser — otherwise anyone could edit the request in dev tools and
-    // book an expensive service for a penny deposit. The slug is the only
-    // thing we trust from the client, and even that just selects a row;
-    // it doesn't carry any price information itself.
-    const svcRes = await fetch(`${SUPABASE_URL}/rest/v1/services?slug=eq.${encodeURIComponent(serviceSlug)}&select=name,price,duration&limit=1`, {
+    // book an expensive service for a penny deposit. The slugs are the only
+    // thing we trust from the client, and even those just select rows;
+    // they don't carry any price information themselves.
+    const uniqueSlugs = [...new Set(serviceSlugs)];
+    const slugList = uniqueSlugs.map(s => `"${encodeURIComponent(s)}"`).join(',');
+    const svcRes = await fetch(`${SUPABASE_URL}/rest/v1/services?slug=in.(${slugList})&select=slug,name,price,duration,category,side,standalone,allowed_addons`, {
       headers: { apikey: SUPABASE_SECRET_KEY, Authorization: `Bearer ${SUPABASE_SECRET_KEY}` }
     });
     const svcRows = await svcRes.json();
-    if (!svcRes.ok || !Array.isArray(svcRows) || svcRows.length === 0) {
-      return { statusCode: 400, body: JSON.stringify({ error: 'That service is no longer available — please refresh and pick again.' }) };
+    if (!svcRes.ok || !Array.isArray(svcRows)) {
+      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'That service is no longer available — please refresh and pick again.' }) };
     }
-    const svc = svcRows[0];
-    const serviceName = svc.name;
-    const durationMinutes = svc.duration;
-    const totalPrice = Number(svc.price);
+    // Every requested slug has to actually exist — if one dropped out from
+    // under the customer (removed/renamed mid-booking) this fails the whole
+    // request rather than silently charging for less than they picked.
+    if (svcRows.length !== uniqueSlugs.length) {
+      return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'One of your selected services is no longer available — please refresh and pick again.' }) };
+    }
+    // Keep the services in the order the customer picked them (base, then
+    // removal, then add-ons, per side) so the combined name reads sensibly.
+    const svcBySlug = new Map(svcRows.map(r => [r.slug, r]));
+    const orderedSvcs = serviceSlugs.filter((s, i) => serviceSlugs.indexOf(s) === i).map(s => svcBySlug.get(s));
+
+    // Mirror the booking page's own add-on gating server-side — the UI only
+    // ever offers add-ons that are on the selected mani/pedi service's
+    // allow-list, but nothing stops a direct API call from requesting any
+    // slug combination, so it's checked again here before charging for it.
+    // A base service with allowed_addons === null never had the allow-list
+    // set (pre-migration data) — treated as "everything on that side is
+    // allowed", same as the booking page's own back-compat default.
+    const maniBaseRow = orderedSvcs.find(s => s.category === 'mani');
+    const pediBaseRow = orderedSvcs.find(s => s.category === 'pedi');
+    for (const s of orderedSvcs) {
+      if (s.category !== 'addon') continue;
+      const base = s.side === 'pedi' ? pediBaseRow : maniBaseRow;
+      if (!base) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: `"${s.name}" needs a ${s.side === 'pedi' ? 'pedi' : 'mani'} service in the same booking — please refresh and pick again.` }) };
+      }
+      if (Array.isArray(base.allowed_addons) && !base.allowed_addons.includes(s.name)) {
+        return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: `"${s.name}" isn't available with "${base.name}" — please refresh and pick again.` }) };
+      }
+    }
+
+    const serviceName = orderedSvcs.map(s => s.name).join(', ');
+    const serviceSlugLabel = orderedSvcs.map(s => s.slug).join(',');
+    const durationMinutes = orderedSvcs.reduce((sum, s) => sum + Number(s.duration), 0);
+    const totalPrice = Math.round(orderedSvcs.reduce((sum, s) => sum + Number(s.price), 0) * 100) / 100;
     const depositAmount = Math.round(totalPrice * 0.5 * 100) / 100;
 
     // Enforce the same rolling 4-week public-booking window the calendar UI
@@ -96,6 +156,7 @@ exports.handler = async (event) => {
     if (requestedDateStr > getBookingWindowMaxDateStr()) {
       return {
         statusCode: 400,
+        headers: CORS_HEADERS,
         body: JSON.stringify({ error: 'That date is too far out to book online — please call or text us.' })
       };
     }
@@ -136,6 +197,7 @@ exports.handler = async (event) => {
     if (!fitsAnOpenBlock) {
       return {
         statusCode: 400,
+        headers: CORS_HEADERS,
         body: JSON.stringify({ error: 'That time is outside business hours — please pick a different time.' })
       };
     }
@@ -152,6 +214,7 @@ exports.handler = async (event) => {
       if (blockedRow.full_day !== false) {
         return {
           statusCode: 400,
+          headers: CORS_HEADERS,
           body: JSON.stringify({ error: 'That date is not available for booking — please pick another day.' })
         };
       }
@@ -165,6 +228,7 @@ exports.handler = async (event) => {
       if (hitsClosedRange) {
         return {
           statusCode: 400,
+          headers: CORS_HEADERS,
           body: JSON.stringify({ error: 'That time is not available — please pick a different time.' })
         };
       }
@@ -197,7 +261,7 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         start_time: start.toISOString(),
         end_time: end.toISOString(),
-        service_slug: serviceSlug,
+        service_slug: serviceSlugLabel,
         service_name: serviceName,
         total_price: totalPrice,
         deposit_amount: depositAmount,
@@ -217,10 +281,11 @@ exports.handler = async (event) => {
       if (errBody.code === '23P01') {
         return {
           statusCode: 409,
+          headers: CORS_HEADERS,
           body: JSON.stringify({ error: 'That time was just booked by someone else. Please pick a different time.' })
         };
       }
-      return { statusCode: 500, body: JSON.stringify({ error: errBody.message || 'Could not create appointment.' }) };
+      return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: errBody.message || 'Could not create appointment.' }) };
     }
 
     const created = await insertRes.json();
@@ -228,9 +293,10 @@ exports.handler = async (event) => {
 
     return {
       statusCode: 200,
+      headers: CORS_HEADERS,
       body: JSON.stringify({ appointmentId: row.id, expiresAt: expiresAt.toISOString() })
     };
   } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
+    return { statusCode: 500, headers: CORS_HEADERS, body: JSON.stringify({ error: err.message }) };
   }
 };

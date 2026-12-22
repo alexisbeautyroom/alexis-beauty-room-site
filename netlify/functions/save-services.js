@@ -1,6 +1,6 @@
 // Admin-only. The Services tab's "Save Changes" button sends the WHOLE
-// current menu here — both categories, in the exact order she left them —
-// and this replaces everything in the `services` table with that list.
+// current menu here, and this replaces everything in the `services` table
+// with whatever was sent — same full-replace pattern as before.
 //
 // This is a full replace (delete all, then re-insert) rather than a
 // field-by-field update. That's safe here because nothing else in the app
@@ -8,7 +8,16 @@
 // ever store the plain service name/slug text — so ids can freely change
 // on every save without breaking any history.
 //
-// Body: { mani: [{name, price, duration}, ...], pedi: [{name, price, duration}, ...] }
+// Body: {
+//   mani:  [{name, price, duration, variantGroup, standalone, shortLabel, allowedAddons, needsRemoval}, ...],
+//   pedi:  [...same shape...],
+//   addon: [{name, price, duration, variantGroup, side}, ...]
+// }
+// `allowedAddons` (mani/pedi only) is an array of add-on NAMES — the exact
+// set of add-ons that can be combined with this service. Replaces the old
+// separate service_rules conflict table entirely. `needsRemoval` (mani/pedi
+// only) says whether Step 2 of booking should show the no-soak/soak-off/
+// foreign-soak-off question for this service.
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -55,10 +64,11 @@ exports.handler = async (event) => {
     const body = JSON.parse(event.body || '{}');
     const mani = Array.isArray(body.mani) ? body.mani : [];
     const pedi = Array.isArray(body.pedi) ? body.pedi : [];
+    const addon = Array.isArray(body.addon) ? body.addon : [];
 
     const rows = [];
     const usedSlugs = new Set();
-    [['mani', mani], ['pedi', pedi]].forEach(([category, list]) => {
+    [['mani', mani], ['pedi', pedi], ['addon', addon]].forEach(([category, list]) => {
       list.forEach((svc, i) => {
         const name = String(svc.name || '').trim();
         const price = parseFloat(svc.price);
@@ -68,13 +78,43 @@ exports.handler = async (event) => {
         let finalSlug = slug, n = 2;
         while (usedSlugs.has(finalSlug)) { finalSlug = `${slug}-${n}`; n++; }
         usedSlugs.add(finalSlug);
-        rows.push({ category, name, slug: finalSlug, price, duration, sort_order: i });
+
+        const variantGroup = String(svc.variantGroup || name).trim() || name;
+        const row = { category, name, slug: finalSlug, price, duration, sort_order: i, variant_group: variantGroup };
+
+        if (category === 'addon') {
+          row.side = (svc.side === 'pedi') ? 'pedi' : 'mani';
+          row.standalone = false;
+          row.short_label = null;
+          row.allowed_addons = null;
+          row.needs_removal = true;
+        } else {
+          row.standalone = !!svc.standalone;
+          const shortLabel = svc.shortLabel ? String(svc.shortLabel).trim() : '';
+          row.short_label = row.standalone && shortLabel ? shortLabel : null;
+          row.side = null;
+          row.allowed_addons = Array.isArray(svc.allowedAddons)
+            ? svc.allowedAddons.map(s => String(s).trim()).filter(Boolean)
+            : [];
+          row.needs_removal = row.standalone ? false : (svc.needsRemoval !== false);
+        }
+        rows.push(row);
       });
     });
 
     if (rows.length === 0) {
       return { statusCode: 400, headers: CORS_HEADERS, body: JSON.stringify({ error: 'No valid services to save' }) };
     }
+
+    // Trim allowed_addons down to add-ons that actually exist in THIS save
+    // — drops any stale name left over from a removed/renamed add-on
+    // instead of persisting a reference to nothing.
+    const savedAddonNames = new Set(rows.filter(r => r.category === 'addon').map(r => r.name));
+    rows.forEach(r => {
+      if (r.category !== 'addon' && Array.isArray(r.allowed_addons)) {
+        r.allowed_addons = r.allowed_addons.filter(n => savedAddonNames.has(n));
+      }
+    });
 
     // Two services with the identical name (even across categories) would make
     // the admin page's "which checkbox matches this appointment's service"
