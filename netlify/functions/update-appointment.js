@@ -106,6 +106,7 @@ exports.handler = async (event) => {
     }
     const appt = apptRows[0];
     const isCompleted = ['logged', 'cancelled', 'no_show'].includes(appt.status);
+    const timeActuallyChanged = startTime !== undefined && new Date(startTime).getTime() !== new Date(appt.start_time).getTime();
 
     const updateFields = {};
     if (firstName !== undefined) updateFields.client_first_name = firstName;
@@ -121,6 +122,12 @@ exports.handler = async (event) => {
       const oldDurationMs = new Date(appt.end_time).getTime() - new Date(appt.start_time).getTime();
       const safeDurationMs = (Number.isFinite(oldDurationMs) && oldDurationMs > 0) ? oldDurationMs : 60 * 60000;
       updateFields.end_time = new Date(new Date(startTime).getTime() + safeDurationMs).toISOString();
+    }
+    if (timeActuallyChanged) {
+      // Give the new time a fresh shot at a 48-hour reminder — otherwise
+      // the flag from the OLD time (if it already fired) would block the
+      // reminder from ever going out for the rescheduled time.
+      updateFields.reminder_48h_sent_at = null;
     }
     if (serviceSlug !== undefined) updateFields.service_slug = serviceSlug;
     if (serviceName !== undefined) updateFields.service_name = serviceName;
@@ -251,11 +258,6 @@ exports.handler = async (event) => {
         updateFields.total_price = newPrice;
       }
     }
-
-    // Decided before the PATCH (using the original appt.start_time) so it
-    // reflects an actual change, not just that the edit form always sends
-    // a startTime field.
-    const timeActuallyChanged = startTime !== undefined && new Date(startTime).getTime() !== new Date(appt.start_time).getTime();
 
     if (Object.keys(updateFields).length > 0) {
       const updateRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
