@@ -30,6 +30,24 @@ const CORS_HEADERS = {
   'Content-Type': 'application/json'
 };
 
+const { sendEmail, fmtApptDateTime, manageLink, emailWrapper, emailButton, calendarButtonsHtml } = require('./notify-helpers');
+
+function rescheduleEmailHtml(oldStartTime, updatedAppt) {
+  const link = manageLink(updatedAppt.manage_token);
+  return emailWrapper(`
+    <p>Hi ${updatedAppt.client_first_name || 'there'},</p>
+    <p>Your appointment time has changed:</p>
+    <p>
+      <span style="text-decoration:line-through; color:#5B5044;">${fmtApptDateTime(oldStartTime)}</span><br>
+      <b>${fmtApptDateTime(updatedAppt.start_time)}</b>
+    </p>
+    <p><b>${updatedAppt.service_name}</b></p>
+    ${calendarButtonsHtml(updatedAppt)}
+    ${link ? `<p style="margin-top:18px;">${emailButton(link, 'View or Cancel Appointment')}</p>` : ''}
+    <p>See you then!</p>
+  `);
+}
+
 // The payments table's `date` column is meant to be the Chicago-local
 // calendar date of the appointment, so it lines up with how Earnings groups
 // everything else by day. Slicing the raw UTC start_time instead would put
@@ -234,6 +252,11 @@ exports.handler = async (event) => {
       }
     }
 
+    // Decided before the PATCH (using the original appt.start_time) so it
+    // reflects an actual change, not just that the edit form always sends
+    // a startTime field.
+    const timeActuallyChanged = startTime !== undefined && new Date(startTime).getTime() !== new Date(appt.start_time).getTime();
+
     if (Object.keys(updateFields).length > 0) {
       const updateRes = await fetch(`${SUPABASE_URL}/rest/v1/appointments?id=eq.${appointmentId}`, {
         method: 'PATCH',
@@ -248,6 +271,24 @@ exports.handler = async (event) => {
           return { statusCode: 409, headers: CORS_HEADERS, body: JSON.stringify({ error: 'That new time overlaps another appointment. Please pick a different time.' }) };
         }
         throw new Error(updateErr.message || 'Failed to update appointment');
+      }
+
+      // Best-effort "your appointment time changed" email — only when the
+      // appointment is still upcoming (not already cancelled/no-show/logged,
+      // where a reschedule notice wouldn't make sense) and the time
+      // actually moved. The update above already succeeded either way, so
+      // a down/misconfigured email provider must never surface as an error
+      // here.
+      if (!isCompleted && timeActuallyChanged) {
+        const updatedApptForEmail = {
+          ...appt,
+          client_email: updateFields.client_email !== undefined ? updateFields.client_email : appt.client_email,
+          client_first_name: updateFields.client_first_name !== undefined ? updateFields.client_first_name : appt.client_first_name,
+          start_time: updateFields.start_time,
+          end_time: updateFields.end_time,
+          service_name: updateFields.service_name !== undefined ? updateFields.service_name : appt.service_name
+        };
+        await sendEmail(updatedApptForEmail.client_email, 'Your appointment time has changed — Alexis Beauty Room', rescheduleEmailHtml(appt.start_time, updatedApptForEmail));
       }
     }
 
